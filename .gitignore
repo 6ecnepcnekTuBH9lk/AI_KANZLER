@@ -59,3 +59,7 @@ Thumbs.db
 # Temporary files
 ~$*
 *.tmp
+# Local certificates references and acceptance artifacts
+data/reference/certificates/
+test-results/certificates-local/
+test-results/certificates-fix/

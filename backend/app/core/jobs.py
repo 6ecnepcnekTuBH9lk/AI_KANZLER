@@ -27,7 +27,10 @@ class JobExecutor:
         with self.sessions.begin() as db:
             job = Job(
                 module=module,
-                title="Классификация ТН ВЭД" if module == "tnved" else "Анализ коллекции",
+                title={
+                    "tnved": "Классификация ТН ВЭД",
+                    "certificates": "Сопоставление сертификатов",
+                }.get(module, "Анализ коллекции"),
                 file_ids=files,
                 options=options,
             )

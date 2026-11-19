@@ -9,8 +9,6 @@ import {
   Drawer,
   Empty,
   Input,
-  Layout,
-  Menu,
   Progress,
   Select,
   Space,
@@ -18,17 +16,11 @@ import {
   Statistic,
   Table,
   Tabs,
-  Tag,
   Typography,
   Upload,
 } from "antd";
 import type { UploadFile } from "antd";
 import {
-  AppstoreOutlined,
-  BarChartOutlined,
-  FileExcelOutlined,
-  HistoryOutlined,
-  SettingOutlined,
   UploadOutlined,
   DownloadOutlined,
   ReloadOutlined,
@@ -42,8 +34,21 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import { api, allRows, format, isRunning, stateNames } from "./api";
+import { api, allRows, format, isRunning } from "./api";
 import type { DataRow, Job } from "./api";
+
+import { Shell } from "./app/Shell";
+import { PageHeader } from "./app/PageHeader";
+import { Status } from "./app/Status";
+import { OperationStatusBar } from "./app/OperationStatusBar";
+import { VedFilePicker, VedUploadPanel } from "./app/VedUploadPanel";
+import { ModuleEmptyState, vedEmptyMessage } from "./app/ModuleEmptyState";
+import { useRoute } from "./app/routes";
+import { modules, moduleHref, type ModuleId } from "./config/modules";
+import { HomePage } from "./pages/HomePage";
+import { CertificatesPage } from "./pages/CertificatesPage";
+import { Operations } from "./pages/Operations";
+import { ProjectsPage } from "./pages/ProjectsPage";
 
 const { Title, Text } = Typography;
 const tabs = [
@@ -59,24 +64,6 @@ const tabs = [
   ["history", "История"],
   ["methodology", "Методика"],
 ];
-const statusColor: Record<string, string> = {
-  ХИТ: "green",
-  "В ПЛАНЕ": "blue",
-  РИСК: "orange",
-  АУТСАЙДЕР: "red",
-  "НЕДОСТАТОЧНО ДАННЫХ": "default",
-  "Код определён": "green",
-  "Требуется уточнение": "orange",
-  "Техническая ошибка": "red",
-};
-export function Status({ value }: { value: string }) {
-  return (
-    <Tag color={statusColor[value] || "default"}>
-      {stateNames[value] || value}
-    </Tag>
-  );
-}
-
 function ResultTable({
   rows,
   schema,
@@ -98,10 +85,23 @@ function ResultTable({
     render: (v: unknown, row: DataRow) =>
       ["status", "preliminary_band", "operational_state"].includes(key) && v ? (
         <Status value={String(v)} />
+      ) : key === "article" && onSelect && (row.article || row.name) ? (
+        <button
+          type="button"
+          className="article-link"
+          onClick={(event) => {
+            event.stopPropagation();
+            onSelect(row);
+          }}
+        >
+          {format(row.article || row.name)}
+        </button>
       ) : (
-        <span title={format(v, key)}>
+        <span
+          title={format(key === "comment" ? (row.user_comment ?? v) : v, key)}
+        >
           {format(
-            v,
+            key === "comment" ? (row.user_comment ?? v) : v,
             key === "value"
               ? row.format === "units"
                 ? "base"
@@ -145,18 +145,26 @@ function UploadRun({
   onCreated,
   disabled,
   needs,
+  job = null,
+  loadingJob,
+  operationError,
 }: {
   module: "merchandise" | "tnved";
   onCreated: (id: string) => void;
   disabled: boolean;
   needs?: string[];
+  job?: Job | null;
+  loadingJob?: boolean;
+  operationError?: string;
 }) {
   const [files, setFiles] = useState<UploadFile[]>([]);
   const [verify, setVerify] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [submitError, setSubmitError] = useState("");
   const [overrides, setOverrides] = useState<Record<string, string>>({});
   const { message } = AntApp.useApp();
   async function start() {
+    setSubmitError("");
     setBusy(true);
     try {
       const form = new FormData();
@@ -174,7 +182,8 @@ function UploadRun({
       });
       onCreated(response.id);
     } catch (e) {
-      message.error((e as Error).message);
+      if (module === "tnved") setSubmitError((e as Error).message);
+      else message.error((e as Error).message);
     } finally {
       setBusy(false);
     }
@@ -185,22 +194,90 @@ function UploadRun({
     season_start: "Начало сезона, ГГГГ-ММ-ДД",
     season_end: "Конец сезона, ГГГГ-ММ-ДД",
   };
+  const clarification = !!needs?.length && (
+    <Space wrap className="clarification">
+      {needs.map((key) => (
+        <Input
+          key={key}
+          aria-label={labels[key]}
+          placeholder={labels[key]}
+          value={overrides[key] || ""}
+          onChange={(e) =>
+            setOverrides({ ...overrides, [key]: e.target.value })
+          }
+        />
+      ))}
+    </Space>
+  );
+  if (module === "tnved") {
+    const error = submitError || operationError;
+    return (
+      <>
+        <VedUploadPanel
+          description="Загрузите номенклатуру. Результат сохранит листы, формулы и оформление исходного файла."
+          downloadHref={
+            job?.status === "completed" && job.output_name
+              ? `/api/tnved/runs/${job.id}/export`
+              : undefined
+          }
+          additional={clarification}
+        >
+          <VedFilePicker
+            label="Выбрать номенклатуру"
+            placeholder="Файл не выбран"
+            name={files[0]?.name}
+            disabled={disabled || busy}
+            onRemove={() => setFiles([])}
+            upload={{
+              beforeUpload: () => false,
+              fileList: files,
+              onChange: (event) => {
+                setFiles(event.fileList);
+                setSubmitError("");
+              },
+            }}
+          />
+          <Button
+            type="primary"
+            onClick={start}
+            loading={busy}
+            disabled={disabled || files.length !== 1}
+          >
+            Запустить классификацию
+          </Button>
+          <Checkbox
+            className="ved-upload-option"
+            checked={verify}
+            onChange={(e) => setVerify(e.target.checked)}
+          >
+            Проверить и исправить уже заполненные коды
+          </Checkbox>
+        </VedUploadPanel>
+        <OperationStatusBar
+          job={job}
+          error={error}
+          submitting={busy}
+          loading={loadingJob}
+        />
+        {!job && !loadingJob && !busy && !error && (
+          <ModuleEmptyState description={vedEmptyMessage} />
+        )}
+      </>
+    );
+  }
   return (
     <Card className="upload-panel">
       <div className="upload-row">
         <div>
-          <Text strong>
-            {module === "tnved" ? "Исходный Excel" : "Актуальные данные сезона"}
-          </Text>
+          <Text strong>Актуальные данные сезона</Text>
           <p className="muted">
-            {module === "tnved"
-              ? "Загрузите номенклатуру. Результат сохранит листы, формулы и оформление исходного файла."
-              : "Три файла: поартикульный план, план из ценообразования и анализ продаж. Сезон и дата определяются автоматически."}
+            Три файла: поартикульный план, план из ценообразования и анализ
+            продаж. Сезон и дата определяются автоматически.
           </p>
         </div>
         <Upload
-          multiple={module === "merchandise"}
-          maxCount={module === "tnved" ? 1 : 3}
+          multiple
+          maxCount={3}
           accept=".xlsx"
           beforeUpload={() => false}
           fileList={files}
@@ -213,34 +290,12 @@ function UploadRun({
           type="primary"
           onClick={start}
           loading={busy}
-          disabled={disabled || files.length !== (module === "tnved" ? 1 : 3)}
+          disabled={disabled || files.length !== 3}
         >
-          Запустить {module === "tnved" ? "классификацию" : "анализ"}
+          Запустить анализ
         </Button>
       </div>
-      {module === "tnved" && (
-        <Checkbox
-          checked={verify}
-          onChange={(e) => setVerify(e.target.checked)}
-        >
-          Проверить и исправить уже заполненные коды
-        </Checkbox>
-      )}
-      {!!needs?.length && (
-        <Space wrap className="clarification">
-          {needs.map((key) => (
-            <Input
-              key={key}
-              aria-label={labels[key]}
-              placeholder={labels[key]}
-              value={overrides[key] || ""}
-              onChange={(e) =>
-                setOverrides({ ...overrides, [key]: e.target.value })
-              }
-            />
-          ))}
-        </Space>
-      )}
+      {clarification}
     </Card>
   );
 }
@@ -255,9 +310,17 @@ export function Details({
   if (!row) return null;
   const tnved = "features" in row;
   return (
-    <Drawer open title={row.article || row.name} width={820} onClose={onClose}>
+    <Drawer
+      open
+      title={row.article || row.name}
+      size="large"
+      onClose={onClose}
+      className="details-drawer"
+    >
       <Status value={row.status} />
-      <Title level={5}>{tnved ? row.name : row.category}</Title>
+      <Title level={5} className="details-subject">
+        {tnved ? row.name : row.category}
+      </Title>
       {tnved ? (
         <>
           <Descriptions
@@ -556,7 +619,7 @@ export function Details({
                   <Line
                     dataKey="pct"
                     name="План"
-                    stroke="#284a69"
+                    stroke="var(--kanzler-ink)"
                     dot={false}
                   />
                 </LineChart>
@@ -576,7 +639,7 @@ export function Details({
                 <Line
                   dataKey="quantity"
                   name="Продажи, ед."
-                  stroke="#487d71"
+                  stroke="var(--kanzler-focus)"
                   dot={false}
                   connectNulls={false}
                 />
@@ -712,14 +775,15 @@ export function Summary({ result }: { result: DataRow }) {
 }
 
 function ModulePage({
-  module,
+  definition,
   jobId,
   onCreated,
 }: {
-  module: "merchandise" | "tnved";
+  definition: (typeof modules)[number];
   jobId: string | null;
   onCreated: (id: string) => void;
 }) {
+  const module = definition.id === "tnved" ? "tnved" : "merchandise";
   const [job, setJob] = useState<Job | null>(null);
   const [tab, setTab] = useState("summary");
   const [rows, setRows] = useState<DataRow[]>([]);
@@ -733,12 +797,15 @@ function ModulePage({
     setRows([]);
     setError("");
     if (!jobId) return;
+    const jobUrl = `/api/jobs/${encodeURIComponent(jobId)}`;
     let stopped = false;
     let timer: ReturnType<typeof setTimeout>;
     async function poll() {
       try {
-        const j = await api<Job>(`/api/jobs/${jobId}`);
+        const j = await api<Job>(jobUrl);
         if (stopped) return;
+        if (j.module !== module)
+          throw new Error("Задание относится к другому модулю.");
         setJob(j);
         if (isRunning(j)) timer = setTimeout(poll, 1200);
       } catch (e) {
@@ -750,7 +817,7 @@ function ModulePage({
       stopped = true;
       clearTimeout(timer);
     };
-  }, [jobId]);
+  }, [jobId, module]);
   const loadRows = useCallback(async () => {
     if (
       job?.status !== "completed" ||
@@ -839,35 +906,32 @@ function ModulePage({
   }
   return (
     <>
-      <div className="page-title">
-        <div>
-          <Title level={3}>
-            {module === "tnved"
-              ? "Классификация ТН ВЭД"
-              : "Коммерческая аналитика"}
-          </Title>
-          <Text type="secondary">
-            {module === "tnved"
-              ? "Проверка по Alta.ru и заполнение номенклатуры"
-              : "План, факт, прогноз и управление ассортиментом"}
-          </Text>
-        </div>
-        {job?.status === "completed" && (
-          <Button
-            icon={<DownloadOutlined />}
-            href={`/api/${module}/runs/${job.id}/export`}
-          >
-            Скачать Excel
-          </Button>
-        )}
-      </div>
+      <PageHeader
+        title={definition.title}
+        department={definition.department}
+        description={definition.description}
+        action={
+          module === "merchandise" &&
+          job?.status === "completed" && (
+            <Button
+              icon={<DownloadOutlined />}
+              href={`/api/${module}/runs/${job.id}/export`}
+            >
+              Скачать Excel
+            </Button>
+          )
+        }
+      />
       <UploadRun
         module={module}
         onCreated={onCreated}
         disabled={isRunning(job)}
         needs={job?.error?.details?.needs}
+        job={job?.id === jobId ? job : null}
+        loadingJob={Boolean(jobId && job?.id !== jobId)}
+        operationError={module === "tnved" ? error : undefined}
       />
-      {error && (
+      {module === "merchandise" && error && (
         <Alert
           type="error"
           title={error}
@@ -876,7 +940,7 @@ function ModulePage({
           onClose={() => setError("")}
         />
       )}
-      {job && (
+      {module === "merchandise" && job && (
         <Card className="run-status">
           <Space>
             <Status value={job.status} />
@@ -888,7 +952,7 @@ function ModulePage({
           )}
         </Card>
       )}
-      {job?.status === "failed" && (
+      {module === "merchandise" && job?.status === "failed" && (
         <Alert
           type="error"
           title="Обработка не завершена"
@@ -930,7 +994,12 @@ function ModulePage({
           {module === "merchandise" && tab === "summary" ? (
             <Summary result={job.result} />
           ) : (
-            <Card className="results-card">
+            <Card
+              className="results-card"
+              title={
+                module === "tnved" ? "Результаты классификации" : undefined
+              }
+            >
               {module === "merchandise" &&
                 tab === "data-quality" &&
                 job.result.quality_summary && (
@@ -957,7 +1026,7 @@ function ModulePage({
                   value={q}
                   onChange={(e) => setQ(e.target.value)}
                   allowClear
-                  style={{ width: 320 }}
+                  className="result-search"
                 />
                 <Select
                   aria-label="Фильтр статуса"
@@ -968,97 +1037,48 @@ function ModulePage({
                   options={[
                     ...new Set(rows.map((r) => r.status).filter(Boolean)),
                   ].map((s) => ({ label: s, value: s }))}
-                  style={{ width: 230 }}
+                  className="result-status-filter"
                 />
-                <Button
-                  icon={<ReloadOutlined />}
-                  onClick={() => void loadRows()}
-                >
-                  Обновить
-                </Button>
-                <Text type="secondary">Найдено: {filtered.length}</Text>
+                {module === "merchandise" && (
+                  <>
+                    <Button
+                      icon={<ReloadOutlined />}
+                      onClick={() => void loadRows()}
+                    >
+                      Обновить
+                    </Button>
+                    <Text type="secondary">Найдено: {filtered.length}</Text>
+                  </>
+                )}
               </Space>
               <Spin spinning={loading}>
                 <ResultTable
                   rows={filtered}
                   schema={schema}
-                  onSelect={select}
+                  onSelect={
+                    module === "tnved" ||
+                    [
+                      "articles",
+                      "actions",
+                      "pricing",
+                      "second-wave",
+                      "history",
+                      "monthly-plan",
+                      "weekly-plan",
+                    ].includes(tab)
+                      ? select
+                      : undefined
+                  }
                 />
               </Spin>
             </Card>
           )}
         </>
       )}
-      {!job && (
-        <Card>
-          <Empty
-            description={
-              module === "tnved"
-                ? "Выберите Excel для начала классификации"
-                : "Загрузите три актуальных файла, чтобы начать анализ"
-            }
-          />
-        </Card>
+      {module === "merchandise" && !job && (
+        <ModuleEmptyState description="Загрузите три актуальных файла, чтобы начать анализ" />
       )}
       <Details row={selected} onClose={() => setSelected(null)} />
-    </>
-  );
-}
-
-function HistoryPage({ open }: { open: (j: Job) => void }) {
-  const [jobs, setJobs] = useState<Job[]>([]);
-  const [error, setError] = useState("");
-  useEffect(() => {
-    allRows<Job>("/api/history", 500)
-      .then(setJobs)
-      .catch((e) => setError(e.message));
-  }, []);
-  return (
-    <>
-      <Title level={3}>История операций</Title>
-      {error && <Alert type="error" title={error} />}
-      <Table
-        dataSource={jobs}
-        rowKey="id"
-        pagination={{ pageSize: 25 }}
-        columns={[
-          {
-            title: "Дата",
-            dataIndex: "created_at",
-            render: (v) => new Date(v).toLocaleString("ru-RU"),
-          },
-          {
-            title: "Модуль",
-            dataIndex: "module",
-            render: (v) =>
-              v === "tnved" ? "Коды ТН ВЭД" : "Коммерческая аналитика",
-          },
-          { title: "Запуск", dataIndex: "title" },
-          {
-            title: "Исходные файлы",
-            render: (_, r) => r.files.map((f) => f.name).join("; "),
-          },
-          {
-            title: "Статус",
-            dataIndex: "status",
-            render: (v) => <Status value={v} />,
-          },
-          {
-            title: "Действия",
-            render: (_, r) => (
-              <Space>
-                <Button onClick={() => open(r)}>Открыть</Button>
-                {r.status === "completed" && (
-                  <Button
-                    icon={<DownloadOutlined />}
-                    href={`/api/${r.module}/runs/${r.id}/export`}
-                  />
-                )}
-              </Space>
-            ),
-          },
-        ]}
-      />
     </>
   );
 }
@@ -1073,7 +1093,7 @@ function SettingsPage() {
   }, []);
   return (
     <>
-      <Title level={3}>Настройки</Title>
+      <PageHeader title="Настройки" />
       {error && <Alert type="error" title={error} />}
       <Card title="Параметры локальной платформы">
         {settings ? (
@@ -1093,157 +1113,71 @@ function SettingsPage() {
                 label: "Одновременные задания",
                 children: settings.workers,
               },
-              {
-                key: "alta",
-                label: "Источник кодов",
-                children: (
-                  <a
-                    href={settings.alta_source}
-                    target="_blank"
-                    rel="noreferrer"
-                  >
-                    Alta.ru
-                  </a>
-                ),
-              },
-              {
-                key: "resources",
-                label: "Встроенные ресурсы",
-                children: settings.resources.map((s: string) => (
-                  <div key={s}>{s}</div>
-                )),
-              },
             ]}
           />
         ) : (
           <Spin />
         )}
       </Card>
-      <Card title="Правила обработки">
-        <p>
-          Файлы результата сохраняются отдельно от исходников. Существующие коды
-          ТН ВЭД сохраняются, пока не включена их проверка.
-        </p>
-        <p>
-          Параметры подключения к БД и хранения задаются при запуске приложения.
-          Бизнес-правила закреплены в приложенных регламентах.
-        </p>
-      </Card>
     </>
   );
 }
 
 export default function App() {
-  const [page, setPage] = useState("home");
-  const [ids, setIds] = useState<Record<string, string | null>>({
-    merchandise: null,
-    tnved: null,
-  });
-  function open(j: Job) {
-    setIds((prev) => ({ ...prev, [j.module]: j.id }));
-    setPage(j.module);
-  }
+  const { path, jobId } = useRoute();
+  const activeModule = modules.find((module) => module.route === path);
+  const RunPage =
+    activeModule?.id === "certificates" ? CertificatesPage : ModulePage;
+  const [lastJobs, setLastJobs] = useState<Partial<Record<ModuleId, string>>>(
+    {},
+  );
+  useEffect(() => {
+    if (activeModule && jobId)
+      setLastJobs((previous) =>
+        previous[activeModule.id] === jobId
+          ? previous
+          : { ...previous, [activeModule.id]: jobId },
+      );
+  }, [activeModule, jobId]);
+
   return (
-    <Layout className="app-shell">
-      <Layout.Sider width={230} theme="light" className="sidebar">
-        <div className="brand">
-          KANZLER<span>BUSINESS PLATFORM</span>
-        </div>
-        <Menu
-          mode="inline"
-          selectedKeys={[page]}
-          onClick={(e) => setPage(e.key)}
-          items={[
-            { key: "home", icon: <AppstoreOutlined />, label: "Главная" },
-            {
-              key: "merchandise",
-              icon: <BarChartOutlined />,
-              label: "Коммерческая аналитика",
-            },
-            { key: "tnved", icon: <FileExcelOutlined />, label: "Коды ТН ВЭД" },
-            { key: "history", icon: <HistoryOutlined />, label: "История" },
-            { key: "settings", icon: <SettingOutlined />, label: "Настройки" },
-          ]}
+    <Shell path={path} lastJobs={lastJobs}>
+      {path === "/" ? (
+        <HomePage lastJobs={lastJobs} />
+      ) : activeModule ? (
+        <RunPage
+          key={activeModule.id}
+          definition={activeModule}
+          jobId={jobId}
+          onCreated={(id) => {
+            setLastJobs((previous) => ({ ...previous, [activeModule.id]: id }));
+            if (
+              window.location.hash === moduleHref(activeModule, jobId) ||
+              (!jobId &&
+                window.location.hash ===
+                  moduleHref(activeModule, lastJobs[activeModule.id]))
+            ) {
+              window.location.hash = moduleHref(activeModule, id);
+            }
+          }}
         />
-        <div className="sidebar-footer">
-          Внутренняя платформа
-          <br />
-          <span>Версия 0.1</span>
-        </div>
-      </Layout.Sider>
-      <Layout>
-        <Layout.Header className="topbar">
-          <span>Рабочее пространство</span>
-          <Text type="secondary">KANZLER · Коммерческие операции</Text>
-        </Layout.Header>
-        <Layout.Content className="content">
-          {page === "home" && (
-            <>
-              <div className="page-title">
-                <div>
-                  <Title level={3}>Рабочее пространство</Title>
-                  <Text type="secondary">
-                    Аналитика коллекций и классификация номенклатуры
-                  </Text>
-                </div>
-              </div>
-              <div className="module-grid">
-                <Card
-                  title={
-                    <>
-                      <BarChartOutlined /> Коммерческая аналитика
-                    </>
-                  }
-                >
-                  <p>
-                    Сопоставление поартикульного плана и фактических продаж.
-                    Статусы, причины отклонений, вторая поставка и ценовые
-                    решения.
-                  </p>
-                  <Button type="primary" onClick={() => setPage("merchandise")}>
-                    Открыть аналитику
-                  </Button>
-                </Card>
-                <Card
-                  title={
-                    <>
-                      <FileExcelOutlined /> Коды ТН ВЭД
-                    </>
-                  }
-                >
-                  <p>
-                    Классификация товаров по характеристикам с подтверждением
-                    Alta.ru. Результат в исходном Excel с комментариями по
-                    спорным позициям.
-                  </p>
-                  <Button type="primary" onClick={() => setPage("tnved")}>
-                    Открыть классификацию
-                  </Button>
-                </Card>
-              </div>
-              <Card title="Возвращайтесь к ранее выполненным операциям">
-                <p>
-                  Исходные файлы, результаты, сообщения проверки и
-                  сформированные Excel доступны в истории.
-                </p>
-                <Button onClick={() => setPage("history")}>
-                  История операций
-                </Button>
-              </Card>
-            </>
-          )}
-          {(page === "merchandise" || page === "tnved") && (
-            <ModulePage
-              key={page}
-              module={page}
-              jobId={ids[page]}
-              onCreated={(id) => setIds((prev) => ({ ...prev, [page]: id }))}
-            />
-          )}
-          {page === "history" && <HistoryPage open={open} />}
-          {page === "settings" && <SettingsPage />}
-        </Layout.Content>
-      </Layout>
-    </Layout>
+      ) : path === "/projects" ? (
+        <ProjectsPage />
+      ) : path === "/history" ? (
+        <>
+          <PageHeader title="История операций" />
+          <Card className="operations-card">
+            <Operations />
+          </Card>
+        </>
+      ) : path === "/settings" ? (
+        <SettingsPage />
+      ) : (
+        <>
+          <PageHeader title="Страница не найдена" />
+          <Button href="#/">На главную</Button>
+        </>
+      )}
+    </Shell>
   );
 }

@@ -1,11 +1,104 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { render, screen, fireEvent, cleanup } from "@testing-library/react";
+import {
+  render,
+  screen,
+  fireEvent,
+  cleanup,
+  within,
+  waitFor,
+} from "@testing-library/react";
 import { ConfigProvider, App as AntApp } from "antd";
 import App, { Details, Summary } from "./App";
 import { format, isRunning } from "./api";
+import { Operations } from "./pages/Operations";
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+  window.history.replaceState(null, "", "/");
+  window.localStorage.clear();
+});
+
+it("показывает в настройках четыре параметра из API", async () => {
+  window.history.replaceState(null, "", "/#/settings");
+  const fetcher = vi.spyOn(globalThis, "fetch").mockResolvedValue(
+    new Response(
+      JSON.stringify({
+        version: "qa-1.3",
+        storage: "Тестовое хранилище",
+        max_upload_mb: 123,
+        workers: 7,
+        alta_source: "https://www.alta.ru/",
+        resources: ["Ресурс для теста"],
+      }),
+    ),
+  );
+  const { container } = render(<App />);
+  expect(await screen.findByText("qa-1.3")).toBeVisible();
+  expect(fetcher).toHaveBeenCalledWith("/api/settings", undefined);
+  expect(
+    Array.from(
+      container.querySelectorAll(".ant-descriptions-item-label"),
+      (label) => label.textContent,
+    ),
+  ).toEqual([
+    "Версия",
+    "Хранилище",
+    "Максимальный размер файла",
+    "Одновременные задания",
+  ]);
+  expect(screen.getByText("Тестовое хранилище")).toBeVisible();
+  expect(screen.getByText("123 МБ")).toBeVisible();
+  expect(screen.getByText("7")).toBeVisible();
+  expect(screen.queryByText("Правила обработки")).not.toBeInTheDocument();
+  expect(container.querySelectorAll("main .ant-card")).toHaveLength(1);
+});
+
+it.each([{ limit: 6 }, { limit: undefined }])(
+  "показывает четыре колонки и рабочие действия в истории с limit=$limit",
+  async ({ limit }) => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(
+      async () =>
+        new Response(
+          JSON.stringify({
+            total: 1,
+            items: [
+              {
+                id: "saved",
+                module: "tnved",
+                status: "completed",
+                title: "Задание ВЭД",
+                created_at: "2026-11-19T10:00:00Z",
+                output_name: "result.xlsx",
+                files: [{ name: "Номенклатура.xlsx" }],
+              },
+            ],
+          }),
+        ),
+    );
+    render(<Operations limit={limit} />);
+    expect(
+      await screen.findByRole("link", { name: "Открыть: Задание ВЭД" }),
+    ).toHaveAttribute("href", "#/modules/tnved?job=saved");
+    expect(
+      screen.getByRole("link", { name: "Скачать: Задание ВЭД" }),
+    ).toHaveAttribute("href", "/api/tnved/runs/saved/export");
+    expect(
+      screen.getAllByRole("columnheader").map((header) => header.textContent),
+    ).toEqual(["Дата", "Модуль", "Статус", "Действия"]);
+    expect(screen.queryByText("Номенклатура.xlsx")).not.toBeInTheDocument();
+  },
+);
+
+it.each([
+  ["merchandise", "Загрузите три актуальных файла, чтобы начать анализ"],
+  ["tnved", "Выберите файлы для начала работы"],
+  ["certificates", "Выберите файлы для начала работы"],
+])("использует общую иллюстрацию заглушки для %s", (module, message) => {
+  window.history.replaceState(null, "", `/#/modules/${module}`);
+  render(<App />);
+  const empty = screen.getByText(message).closest(".ant-empty");
+  expect(empty?.querySelector(".ant-empty-image svg")).toBeInTheDocument();
+  expect(empty?.closest(".ant-card")).toBeInTheDocument();
 });
 describe("Русский интерфейс", () => {
   it("разделяет коммерческий результат, операции и доказательства, поддерживает старые строки", () => {
@@ -82,7 +175,10 @@ describe("Русский интерфейс", () => {
     expect(screen.getByText("Пропуски не заменены нулём")).toBeInTheDocument();
     expect(screen.queryByText(/3611,3/)).not.toBeInTheDocument();
   });
-  it("открывает оба реальных модуля без будущих заглушек", () => {
+  it("открывает оба реальных модуля без будущих заглушек", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(JSON.stringify({ items: [], total: 0 })),
+    );
     render(
       <ConfigProvider>
         <AntApp>
@@ -91,13 +187,16 @@ describe("Русский интерфейс", () => {
       </ConfigProvider>,
     );
     expect(
-      screen.getByRole("button", { name: "Открыть аналитику" }),
+      screen.getByRole("link", { name: "Открыть: Анализ продаж" }),
     ).toBeInTheDocument();
     fireEvent.click(
-      screen.getByRole("button", { name: "Открыть классификацию" }),
+      screen.getByRole("link", { name: "Открыть: Подбор кодов ТН ВЭД" }),
     );
     expect(
-      screen.getByRole("heading", { name: "Классификация ТН ВЭД" }),
+      await screen.findByRole("heading", {
+        name: "Подбор кодов ТН ВЭД",
+        level: 1,
+      }),
     ).toBeInTheDocument();
     expect(screen.getByRole("checkbox")).not.toBeChecked();
     expect(
@@ -158,4 +257,180 @@ describe("Русский интерфейс", () => {
       "https://www.alta.ru/tnved/code/6110201000/",
     );
   });
+});
+
+it("открывает сохранённую операцию по адресу с job и после повторного входа", async () => {
+  const job = {
+    id: "saved-job",
+    module: "tnved",
+    title: "Проверка номенклатуры",
+    status: "completed",
+    progress: 100,
+    created_at: "2026-09-08T10:00:00Z",
+    finished_at: "2026-09-08T10:02:00Z",
+    message: "Готово",
+    files: [],
+    output_name: "result.xlsx",
+    result: { total: 1, counts: {} },
+  };
+  const fetcher = vi.spyOn(globalThis, "fetch").mockImplementation(
+    async (url) =>
+      new Response(
+        JSON.stringify(
+          String(url).includes("/api/jobs/")
+            ? job
+            : {
+                items: String(url).includes("/api/history") ? [job] : [],
+                total: String(url).includes("/api/history") ? 1 : 0,
+              },
+        ),
+      ),
+  );
+  window.history.replaceState(null, "", "/#/history");
+  const renderApp = () =>
+    render(
+      <ConfigProvider>
+        <AntApp>
+          <App />
+        </AntApp>
+      </ConfigProvider>,
+    );
+  const view = renderApp();
+  const link = await screen.findByRole("link", {
+    name: "Открыть: Проверка номенклатуры",
+  });
+  expect(link).toHaveAttribute("href", "#/modules/tnved?job=saved-job");
+  fireEvent.click(link);
+  await waitFor(() =>
+    expect(window.location.hash).toBe("#/modules/tnved?job=saved-job"),
+  );
+  await waitFor(() =>
+    expect(fetcher).toHaveBeenCalledWith("/api/jobs/saved-job", undefined),
+  );
+  expect(
+    await screen.findByRole("link", { name: /Скачать Excel/ }),
+  ).toHaveAttribute("href", "/api/tnved/runs/saved-job/export");
+  expect(screen.getByText("Результаты классификации")).toBeVisible();
+  expect(
+    screen.getByRole("searchbox", { name: "Поиск по результатам" }),
+  ).toBeVisible();
+  expect(
+    screen.getByRole("combobox", { name: "Фильтр статуса" }),
+  ).toBeVisible();
+  expect(
+    screen.queryByRole("button", { name: "Обновить" }),
+  ).not.toBeInTheDocument();
+  expect(screen.queryByText(/^Найдено:/)).not.toBeInTheDocument();
+  expect(fetcher).toHaveBeenCalledWith(
+    "/api/tnved/runs/saved-job/items?limit=1000&offset=0",
+    undefined,
+  );
+  view.unmount();
+  renderApp();
+  expect(await screen.findByText("Готово")).toBeVisible();
+  expect(screen.getByRole("status")).toHaveTextContent("Создано:");
+  expect(screen.getByRole("status")).toHaveTextContent("Завершено:");
+  expect(
+    screen.queryByText("Выберите файлы для начала работы"),
+  ).not.toBeInTheDocument();
+  expect(
+    fetcher.mock.calls.filter(([url]) => url === "/api/jobs/saved-job"),
+  ).toHaveLength(2);
+});
+
+it("из общего блока ТН ВЭД отправляет файл и настройку проверки", async () => {
+  window.history.replaceState(null, "", "/#/modules/tnved");
+  const fetcher = vi.spyOn(globalThis, "fetch").mockImplementation(
+    async () =>
+      new Response(JSON.stringify({ detail: "Файл не прошёл проверку" }), {
+        status: 422,
+      }),
+  );
+  const view = render(<App />);
+  expect(screen.getByText("Исходные файлы")).toBeVisible();
+  expect(screen.getByText("Выберите файлы для начала работы")).toBeVisible();
+  const download = screen.getByRole("button", { name: "Скачать Excel" });
+  expect(download).toBeDisabled();
+  const file = new File(["test"], "номенклатура.xlsx");
+  fireEvent.change(view.container.querySelector('input[type="file"]')!, {
+    target: { files: [file] },
+  });
+  expect(await screen.findByText(file.name)).toBeVisible();
+  fireEvent.click(
+    screen.getByRole("checkbox", {
+      name: "Проверить и исправить уже заполненные коды",
+    }),
+  );
+  fireEvent.click(
+    screen.getByRole("button", { name: "Запустить классификацию" }),
+  );
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "Файл не прошёл проверку",
+  );
+  const form = fetcher.mock.calls.find(
+    ([url]) => url === "/api/tnved/runs",
+  )?.[1]?.body as FormData;
+  expect((form.get("file") as File).name).toBe(file.name);
+  expect(form.get("verify_existing")).toBe("true");
+  expect(
+    screen.queryByText("Выберите файлы для начала работы"),
+  ).not.toBeInTheDocument();
+});
+
+it("сворачивает навигацию и сохраняет доступные имена ссылок", () => {
+  vi.spyOn(globalThis, "fetch").mockResolvedValue(
+    new Response(JSON.stringify({ items: [], total: 0 })),
+  );
+  render(
+    <ConfigProvider>
+      <AntApp>
+        <App />
+      </AntApp>
+    </ConfigProvider>,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Свернуть меню" }));
+  expect(
+    screen.getByRole("button", { name: "Развернуть меню" }),
+  ).toHaveAttribute("aria-expanded", "false");
+  const nav = screen.getByRole("navigation", { name: "Основная навигация" });
+  expect(
+    within(nav).getByRole("link", { name: "Анализ продаж" }),
+  ).toHaveAttribute("href", "#/modules/merchandise");
+  expect(window.localStorage.getItem("kanzler-sidebar")).toBe("collapsed");
+});
+
+it("открывает мобильное меню, закрывает его по Escape и при переходе", async () => {
+  const mediaDefaults = window.matchMedia("(max-width: 767px)");
+  vi.spyOn(window, "matchMedia").mockImplementation((query) => ({
+    ...mediaDefaults,
+    media: query,
+    matches: query === "(max-width: 767px)",
+  }));
+  vi.spyOn(globalThis, "fetch").mockResolvedValue(
+    new Response(JSON.stringify({ items: [], total: 0 })),
+  );
+  render(
+    <ConfigProvider>
+      <AntApp>
+        <App />
+      </AntApp>
+    </ConfigProvider>,
+  );
+  const button = screen.getByRole("button", { name: "Открыть меню" });
+  expect(button).toHaveAttribute("aria-expanded", "false");
+  fireEvent.click(button);
+  const drawer = await screen.findByRole("dialog", { name: "Навигация" });
+  fireEvent.keyDown(drawer, { key: "Escape", code: "Escape", keyCode: 27 });
+  await waitFor(() => expect(button).toHaveAttribute("aria-expanded", "false"));
+  fireEvent.click(button);
+  fireEvent.click(
+    within(await screen.findByRole("dialog", { name: "Навигация" })).getByRole(
+      "link",
+      { name: "Каталог проектов" },
+    ),
+  );
+  expect(
+    await screen.findByRole("heading", { level: 1, name: "Каталог проектов" }),
+  ).toBeVisible();
+  expect(button).toHaveAttribute("aria-expanded", "false");
 });

@@ -1,18 +1,21 @@
 import logging
 from contextlib import asynccontextmanager
+from hashlib import sha256
 
 from alembic import command
 from alembic.config import Config
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
 from app.core.config import ROOT, Settings
 from app.core.database import make_database
 from app.core.exceptions import BusinessError
 from app.core.jobs import JobExecutor
+from app.modules.certificates.router import router as certificates_router
+from app.modules.certificates.service import run as certificates_run
 from app.modules.merchandise.router import router as merchandise_router
 from app.modules.merchandise.service import run as merchandise_run
 from app.modules.tnved.router import router as tnved_router
@@ -23,6 +26,15 @@ from app.shared.files import FileService
 
 def create_app(settings=None, services=None):
     settings = settings or Settings.from_env()
+    runners = (
+        services
+        if services is not None
+        else {
+            "tnved": tnved_run,
+            "merchandise": merchandise_run,
+            "certificates": certificates_run,
+        }
+    )
 
     @asynccontextmanager
     async def lifespan(app):
@@ -39,9 +51,7 @@ def create_app(settings=None, services=None):
             command.upgrade(cfg, "head")
         app.state.settings, app.state.sessions = settings, sessions
         app.state.files = FileService(settings, sessions)
-        app.state.jobs = JobExecutor(
-            settings, sessions, services or {"tnved": tnved_run, "merchandise": merchandise_run}
-        )
+        app.state.jobs = JobExecutor(settings, sessions, runners)
         app.state.jobs.recover()
         yield
         app.state.jobs.close()
@@ -86,7 +96,7 @@ def create_app(settings=None, services=None):
             "storage": "SQLite" if settings.database_url.startswith("sqlite") else "Внешняя БД",
             "max_upload_mb": settings.max_upload_bytes // (1024 * 1024),
             "workers": settings.workers,
-            "modules": ["Коммерческая аналитика", "Коды ТН ВЭД"],
+            "modules": ["Коммерческая аналитика", "Коды ТН ВЭД", "Сопоставление сертификатов"],
             "alta_source": "https://www.alta.ru/tnved/",
             "resources": [
                 "Управление ассортиментом.docx",
@@ -99,16 +109,29 @@ def create_app(settings=None, services=None):
     app.include_router(shared_router)
     app.include_router(tnved_router)
     app.include_router(merchandise_router)
+    app.include_router(certificates_router)
     dist = ROOT / "frontend/dist"
     if (dist / "assets").exists():
         app.mount("/assets", StaticFiles(directory=dist / "assets"), name="assets")
 
     @app.get("/", include_in_schema=False)
     def index():
-        if (dist / "index.html").exists():
-            return FileResponse(dist / "index.html")
-        return JSONResponse(
-            {"message": "Backend запущен. Соберите frontend или откройте Vite на порту 5173."}
+        try:
+            html = (dist / "index.html").read_bytes()
+        except FileNotFoundError:
+            return JSONResponse(
+                {"message": "Backend запущен. Соберите frontend или откройте Vite на порту 5173."},
+                headers={"Cache-Control": "no-store"},
+            )
+        # The entry document is read per request, including a reload with stale validators.
+        # A content validator identifies the exact build even if its size and mtime match.
+        return Response(
+            html,
+            media_type="text/html",
+            headers={
+                "Cache-Control": "no-store",
+                "ETag": f'"{sha256(html).hexdigest()}"',
+            },
         )
 
     return app
