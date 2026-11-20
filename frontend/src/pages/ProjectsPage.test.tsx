@@ -19,13 +19,14 @@ import favicon from "../assets/favicon-32.png?url";
 
 afterEach(cleanup);
 
-it("сохраняет утверждённые 28 записей, приоритеты и три рабочие привязки", () => {
+it("сохраняет утверждённые 28 записей, приоритеты и четыре рабочие привязки", () => {
   expect(modules.map((module) => module.id)).toEqual([
     "merchandise",
     "tnved",
     "certificates",
+    "shipment_schedule",
   ]);
-  expect(new Set(modules.map((module) => module.route)).size).toBe(3);
+  expect(new Set(modules.map((module) => module.route)).size).toBe(4);
   expect(projects).toHaveLength(28);
   expect(new Set(projects.map((project) => project.id)).size).toBe(28);
   expect(projects.every((project) => project.description.trim())).toBe(true);
@@ -43,10 +44,10 @@ it("сохраняет утверждённые 28 записей, приори�
     projects
       .filter((project) => project.status === "Работает")
       .map((project) => project.id),
-  ).toEqual(["certificates", "tariffs", "sales-analysis"]);
+  ).toEqual(["certificates", "tariffs", "shipping-calendar", "sales-analysis"]);
   expect(
     projects.filter((project) => project.status === "Планируется"),
-  ).toHaveLength(25);
+  ).toHaveLength(24);
   expect(new Set(projects.map((project) => project.status))).toEqual(
     new Set(projectStatuses),
   );
@@ -98,6 +99,7 @@ it("ищет инициативы по названию и не даёт зап�
   ).toEqual([
     "#/modules/certificates",
     "#/modules/tnved",
+    "#/modules/shipment_schedule",
     "#/modules/merchandise",
   ]);
   const card = screen
@@ -123,11 +125,11 @@ it("ищет инициативы по названию и не даёт зап�
   ).not.toBeInTheDocument();
   fireEvent.change(
     screen.getByRole("searchbox", { name: "Поиск по названию" }),
-    { target: { value: "ГРАФИК ОТГРУЗОК" } },
+    { target: { value: "ПРОВЕРКА ОТГРУЗОЧНЫХ" } },
   );
   expect(screen.getByText("Найдено 1 из 28")).toBeVisible();
   expect(
-    screen.getByRole("heading", { name: "График отгрузок" }),
+    screen.getByRole("heading", { name: "Проверка отгрузочных документов" }),
   ).toBeVisible();
   expect(
     screen.queryByRole("link", { name: /Открыть/ }),

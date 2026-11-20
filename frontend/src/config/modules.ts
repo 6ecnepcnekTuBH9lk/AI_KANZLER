@@ -1,6 +1,7 @@
 import {
   AuditOutlined,
   BarChartOutlined,
+  CalendarOutlined,
   TagsOutlined,
 } from "@ant-design/icons";
 import type { Job } from "../api";
@@ -57,6 +58,16 @@ export const modules: readonly Module[] = [
       "Проверка и заполнение номеров документов в заказах по актуальному реестру",
     icon: AuditOutlined,
     route: "/modules/certificates",
+    availability: "available",
+  },
+  {
+    id: "shipment_schedule",
+    title: "График отгрузок",
+    department: "ВЭД",
+    description:
+      "Перенос товарных позиций из заказов поставщика в действующий график отгрузок",
+    icon: CalendarOutlined,
+    route: "/modules/shipment_schedule",
     availability: "available",
   },
 ];

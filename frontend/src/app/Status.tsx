@@ -16,6 +16,7 @@ const tones: Record<string, string> = {
   "ПОДТВЕРЖДЕННАЯ ПРОБЛЕМА": "warning",
   completed: "success",
   running: "processing",
+  awaiting_review: "warning",
   failed: "error",
 };
 export function Status({ value }: { value: string }) {

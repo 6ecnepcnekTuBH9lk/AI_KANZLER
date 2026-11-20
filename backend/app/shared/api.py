@@ -47,6 +47,11 @@ def history(request: Request, offset: int = Query(0, ge=0), limit: int = Query(5
         }
 
 
+@router.delete("/history")
+def clear_history(request: Request):
+    return request.app.state.jobs.clear_history()
+
+
 @router.get("/jobs/{identifier}")
 def get_job(identifier: str, request: Request):
     with request.app.state.sessions() as db:

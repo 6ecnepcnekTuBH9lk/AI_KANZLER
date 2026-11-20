@@ -14,6 +14,7 @@ export function VedFilePicker({
   disabled,
   onRemove,
   upload,
+  actions,
 }: {
   label: string;
   placeholder: string;
@@ -21,6 +22,7 @@ export function VedFilePicker({
   disabled: boolean;
   onRemove: () => void;
   upload: Pick<UploadProps, "beforeUpload" | "fileList" | "onChange">;
+  actions?: ReactNode;
 }) {
   return (
     <div className="ved-file-picker">
@@ -60,6 +62,7 @@ export function VedFilePicker({
           />
         )}
       </div>
+      {actions}
     </div>
   );
 }
@@ -69,14 +72,19 @@ export function VedUploadPanel({
   downloadHref,
   children,
   additional,
+  className,
 }: {
   description: string;
   downloadHref?: string;
   children: ReactNode;
   additional?: ReactNode;
+  className?: string;
 }) {
   return (
-    <Card title="Исходные файлы" className="ved-upload-card">
+    <Card
+      title="Исходные файлы"
+      className={className ? `ved-upload-card ${className}` : "ved-upload-card"}
+    >
       <p className="muted ved-upload-description">{description}</p>
       <div className="ved-toolbar" role="group" aria-label="Действия с файлами">
         <div className="ved-toolbar-main">{children}</div>

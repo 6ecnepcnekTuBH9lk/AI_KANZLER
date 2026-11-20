@@ -63,3 +63,5 @@ Thumbs.db
 data/reference/certificates/
 test-results/certificates-local/
 test-results/certificates-fix/
+data/reference/shipment_schedule/
+test-results/shipment-schedule/

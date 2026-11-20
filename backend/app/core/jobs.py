@@ -3,7 +3,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 from app.core.exceptions import BusinessError
 from app.shared.models import FileRecord, Job, RunRow, WeeklyValue, now
-from sqlalchemy import select
+from sqlalchemy import delete, func, select
 
 logger = logging.getLogger(__name__)
 
@@ -30,6 +30,7 @@ class JobExecutor:
                 title={
                     "tnved": "Классификация ТН ВЭД",
                     "certificates": "Сопоставление сертификатов",
+                    "shipment_schedule": "График отгрузок",
                 }.get(module, "Анализ коллекции"),
                 file_ids=files,
                 options=options,
@@ -37,8 +38,30 @@ class JobExecutor:
             db.add(job)
             db.flush()
             identifier = job.id
-        self.pool.submit(self.execute, identifier)
+        self.enqueue(identifier)
         return identifier
+
+    def enqueue(self, identifier):
+        self.pool.submit(self.execute, identifier)
+
+    def clear_history(self):
+        removable = select(Job.id).where(Job.status.in_(["completed", "failed", "awaiting_review"]))
+        with self.sessions.begin() as db:
+            connection = db.connection()
+            if connection.dialect.name == "sqlite":
+                # Take the write lock before selecting jobs so a review cannot
+                # become queued between selection and deletion.
+                connection.exec_driver_sql("BEGIN IMMEDIATE")
+            deleted_ids = list(db.scalars(removable.with_for_update()))
+            for start in range(0, len(deleted_ids), 500):
+                identifiers = deleted_ids[start : start + 500]
+                db.execute(delete(RunRow).where(RunRow.job_id.in_(identifiers)))
+                db.execute(delete(WeeklyValue).where(WeeklyValue.job_id.in_(identifiers)))
+                db.execute(delete(Job).where(Job.id.in_(identifiers)))
+            active = db.scalar(
+                select(func.count()).select_from(Job).where(Job.status.in_(["queued", "running"]))
+            )
+        return {"deleted": len(deleted_ids), "deleted_ids": deleted_ids, "active": active}
 
     def progress(self, identifier, percent, message):
         with self.sessions.begin() as db:
@@ -73,8 +96,16 @@ class JobExecutor:
                 for row in weekly:
                     db.add(WeeklyValue(job_id=identifier, **row))
                 job = db.get(Job, identifier)
-                job.result, job.output_path, job.output_name = result, str(output), output_name
-                job.status, job.progress, job.message, job.finished_at = "completed", 100, "Готово", now()
+                job.result, job.output_name = result, output_name
+                if module == "shipment_schedule" and options.get("stage") == "preview" and output is None:
+                    job.status, job.progress, job.message = (
+                        "awaiting_review",
+                        100,
+                        "Проверьте предварительный перенос",
+                    )
+                else:
+                    job.output_path = str(output)
+                    job.status, job.progress, job.message, job.finished_at = "completed", 100, "Готово", now()
                 job.title = result.get("title", job.title)
         except Exception as exc:
             logger.exception("Job %s failed", identifier)

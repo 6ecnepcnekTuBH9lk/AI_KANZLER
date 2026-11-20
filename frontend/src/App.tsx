@@ -47,7 +47,8 @@ import { useRoute } from "./app/routes";
 import { modules, moduleHref, type ModuleId } from "./config/modules";
 import { HomePage } from "./pages/HomePage";
 import { CertificatesPage } from "./pages/CertificatesPage";
-import { Operations } from "./pages/Operations";
+import { ShipmentSchedulePage } from "./pages/ShipmentSchedulePage";
+import { HistoryPage } from "./pages/HistoryPage";
 import { ProjectsPage } from "./pages/ProjectsPage";
 
 const { Title, Text } = Typography;
@@ -1127,7 +1128,11 @@ export default function App() {
   const { path, jobId } = useRoute();
   const activeModule = modules.find((module) => module.route === path);
   const RunPage =
-    activeModule?.id === "certificates" ? CertificatesPage : ModulePage;
+    activeModule?.id === "shipment_schedule"
+      ? ShipmentSchedulePage
+      : activeModule?.id === "certificates"
+        ? CertificatesPage
+        : ModulePage;
   const [lastJobs, setLastJobs] = useState<Partial<Record<ModuleId, string>>>(
     {},
   );
@@ -1164,12 +1169,16 @@ export default function App() {
       ) : path === "/projects" ? (
         <ProjectsPage />
       ) : path === "/history" ? (
-        <>
-          <PageHeader title="История операций" />
-          <Card className="operations-card">
-            <Operations />
-          </Card>
-        </>
+        <HistoryPage
+          onCleared={(deletedIds) => {
+            const deleted = new Set(deletedIds);
+            setLastJobs((previous) =>
+              Object.fromEntries(
+                Object.entries(previous).filter(([, id]) => !deleted.has(id)),
+              ),
+            );
+          }}
+        />
       ) : path === "/settings" ? (
         <SettingsPage />
       ) : (

@@ -18,11 +18,13 @@ export function OperationStatusBar({
   error,
   submitting,
   loading,
+  startedAt,
 }: {
   job: Job | null;
   error?: string;
   submitting?: boolean;
   loading?: boolean;
+  startedAt?: string;
 }) {
   const failed = !submitting && (Boolean(error) || job?.status === "failed");
   const state = submitting
@@ -34,7 +36,20 @@ export function OperationStatusBar({
   const failure = failed ? error || job?.error?.message || job?.message : null;
   // The executor records creation (before queuing) and completion, but no start time.
   const created = submitting ? null : timestamp(job?.created_at);
+  const started = submitting ? null : timestamp(startedAt);
   const finished = state === "completed" ? timestamp(job?.finished_at) : null;
+  const seconds =
+    started && finished
+      ? Math.floor((finished.getTime() - started.getTime()) / 1000)
+      : -1;
+  const duration =
+    seconds < 0
+      ? null
+      : seconds >= 3600
+        ? `${Math.floor(seconds / 3600)} ч ${Math.floor((seconds % 3600) / 60)} мин`
+        : seconds >= 60
+          ? `${Math.floor(seconds / 60)} мин ${seconds % 60} сек`
+          : `${seconds} сек`;
   const stage =
     state === "running" && job?.message !== stateNames.queued
       ? job?.message
@@ -51,7 +66,13 @@ export function OperationStatusBar({
         </details>
       ) : (
         <>
-          {created && (
+          {started && (
+            <span className="ved-operation-meta">
+              Запущено:{" "}
+              <time dateTime={startedAt}>{localDateTime.format(started)}</time>
+            </span>
+          )}
+          {created && !started && (
             <span className="ved-operation-meta">
               Создано:{" "}
               <time dateTime={job?.created_at}>
@@ -69,6 +90,9 @@ export function OperationStatusBar({
                 ).format(finished)}
               </time>
             </span>
+          )}
+          {duration && (
+            <span className="ved-operation-meta">Длительность: {duration}</span>
           )}
           {stage && <span className="ved-operation-meta">Этап: {stage}</span>}
           {showProgress && (

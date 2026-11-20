@@ -18,6 +18,8 @@ from app.modules.certificates.router import router as certificates_router
 from app.modules.certificates.service import run as certificates_run
 from app.modules.merchandise.router import router as merchandise_router
 from app.modules.merchandise.service import run as merchandise_run
+from app.modules.shipment_schedule.router import router as shipment_schedule_router
+from app.modules.shipment_schedule.service import run as shipment_schedule_run
 from app.modules.tnved.router import router as tnved_router
 from app.modules.tnved.service import run as tnved_run
 from app.shared.api import router as shared_router
@@ -33,6 +35,7 @@ def create_app(settings=None, services=None):
             "tnved": tnved_run,
             "merchandise": merchandise_run,
             "certificates": certificates_run,
+            "shipment_schedule": shipment_schedule_run,
         }
     )
 
@@ -63,7 +66,7 @@ def create_app(settings=None, services=None):
     app.add_middleware(
         CORSMiddleware,
         allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
-        allow_methods=["GET", "POST"],
+        allow_methods=["GET", "POST", "DELETE"],
         allow_headers=["Content-Type"],
     )
 
@@ -96,7 +99,12 @@ def create_app(settings=None, services=None):
             "storage": "SQLite" if settings.database_url.startswith("sqlite") else "Внешняя БД",
             "max_upload_mb": settings.max_upload_bytes // (1024 * 1024),
             "workers": settings.workers,
-            "modules": ["Коммерческая аналитика", "Коды ТН ВЭД", "Сопоставление сертификатов"],
+            "modules": [
+                "Коммерческая аналитика",
+                "Коды ТН ВЭД",
+                "Сопоставление сертификатов",
+                "График отгрузок",
+            ],
             "alta_source": "https://www.alta.ru/tnved/",
             "resources": [
                 "Управление ассортиментом.docx",
@@ -110,6 +118,7 @@ def create_app(settings=None, services=None):
     app.include_router(tnved_router)
     app.include_router(merchandise_router)
     app.include_router(certificates_router)
+    app.include_router(shipment_schedule_router)
     dist = ROOT / "frontend/dist"
     if (dist / "assets").exists():
         app.mount("/assets", StaticFiles(directory=dist / "assets"), name="assets")

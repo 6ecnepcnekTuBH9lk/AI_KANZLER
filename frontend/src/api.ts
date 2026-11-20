@@ -1,9 +1,9 @@
 export type DataRow = Record<string, any>;
 export type Job = {
   id: string;
-  module: "merchandise" | "tnved" | "certificates";
+  module: "merchandise" | "tnved" | "certificates" | "shipment_schedule";
   title: string;
-  status: "queued" | "running" | "completed" | "failed";
+  status: "queued" | "running" | "awaiting_review" | "completed" | "failed";
   progress: number;
   message: string;
   created_at: string;
@@ -26,6 +26,7 @@ export async function api<T>(url: string, options?: RequestInit): Promise<T> {
 export const stateNames: Record<string, string> = {
   queued: "В очереди",
   running: "Выполняется",
+  awaiting_review: "Требует уточнения",
   completed: "Готово",
   failed: "Ошибка",
 };
