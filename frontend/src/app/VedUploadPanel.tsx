@@ -70,12 +70,14 @@ export function VedFilePicker({
 export function VedUploadPanel({
   description,
   downloadHref,
+  downloadActions,
   children,
   additional,
   className,
 }: {
   description: string;
   downloadHref?: string;
+  downloadActions?: ReactNode;
   children: ReactNode;
   additional?: ReactNode;
   className?: string;
@@ -89,14 +91,16 @@ export function VedUploadPanel({
       <div className="ved-toolbar" role="group" aria-label="Действия с файлами">
         <div className="ved-toolbar-main">{children}</div>
         <div className="ved-toolbar-download">
-          <Button
-            type="primary"
-            href={downloadHref}
-            disabled={!downloadHref}
-            icon={<DownloadOutlined aria-hidden="true" />}
-          >
-            Скачать Excel
-          </Button>
+          {downloadActions ?? (
+            <Button
+              type="primary"
+              href={downloadHref}
+              disabled={!downloadHref}
+              icon={<DownloadOutlined aria-hidden="true" />}
+            >
+              Скачать Excel
+            </Button>
+          )}
         </div>
       </div>
       {additional}

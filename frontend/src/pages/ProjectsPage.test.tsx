@@ -19,16 +19,18 @@ import favicon from "../assets/favicon-32.png?url";
 
 afterEach(cleanup);
 
-it("сохраняет утверждённые 28 записей, приоритеты и четыре рабочие привязки", () => {
+it("сохраняет утверждённые 29 записей, приоритеты и шесть рабочих привязок", () => {
   expect(modules.map((module) => module.id)).toEqual([
     "merchandise",
     "tnved",
     "certificates",
     "shipment_schedule",
+    "shipment_documents",
+    "order_invoice_reconciliation",
   ]);
-  expect(new Set(modules.map((module) => module.route)).size).toBe(4);
-  expect(projects).toHaveLength(28);
-  expect(new Set(projects.map((project) => project.id)).size).toBe(28);
+  expect(new Set(modules.map((module) => module.route)).size).toBe(6);
+  expect(projects).toHaveLength(29);
+  expect(new Set(projects.map((project) => project.id)).size).toBe(29);
   expect(projects.every((project) => project.description.trim())).toBe(true);
   expect(
     projects
@@ -44,10 +46,17 @@ it("сохраняет утверждённые 28 записей, приори�
     projects
       .filter((project) => project.status === "Работает")
       .map((project) => project.id),
-  ).toEqual(["certificates", "tariffs", "shipping-calendar", "sales-analysis"]);
+  ).toEqual([
+    "certificates",
+    "tariffs",
+    "shipping-docs",
+    "shipping-calendar",
+    "order-invoices",
+    "sales-analysis",
+  ]);
   expect(
     projects.filter((project) => project.status === "Планируется"),
-  ).toHaveLength(24);
+  ).toHaveLength(23);
   expect(new Set(projects.map((project) => project.status))).toEqual(
     new Set(projectStatuses),
   );
@@ -55,10 +64,10 @@ it("сохраняет утверждённые 28 записей, приори�
     projectPriorities.map(
       (priority) => projects.filter((p) => p.priority === priority).length,
     ),
-  ).toEqual([11, 10, 6, 1]);
+  ).toEqual([11, 11, 6, 1]);
   expect(
     projects.filter((project) => project.department === "ВЭД"),
-  ).toHaveLength(4);
+  ).toHaveLength(5);
   expect(
     projects
       .filter((project) => project.department === "Коммерческий отдел")
@@ -91,7 +100,7 @@ it("сохраняет утверждённые 28 записей, приори�
 
 it("ищет инициативы по названию и не даёт запустить будущие инструменты", () => {
   render(<ProjectsPage />);
-  expect(screen.getByText("Найдено 28 из 28")).toBeVisible();
+  expect(screen.getByText("Найдено 29 из 29")).toBeVisible();
   expect(
     screen
       .getAllByRole("link", { name: /Открыть/ })
@@ -99,7 +108,9 @@ it("ищет инициативы по названию и не даёт зап�
   ).toEqual([
     "#/modules/certificates",
     "#/modules/tnved",
+    "#/modules/shipment_documents",
     "#/modules/shipment_schedule",
+    "#/modules/order_invoice_reconciliation",
     "#/modules/merchandise",
   ]);
   const card = screen
@@ -117,7 +128,7 @@ it("ищет инициативы по названию и не даёт зап�
   ).toHaveAttribute("href", "#/modules/tnved");
   expect(
     within(card).getByText(
-      "Автоматический подбор кодов, передача спорных случаев специалисту",
+      modules.find(({ id }) => id === "tnved")!.description,
     ),
   ).toBeVisible();
   expect(
@@ -127,13 +138,15 @@ it("ищет инициативы по названию и не даёт зап�
     screen.getByRole("searchbox", { name: "Поиск по названию" }),
     { target: { value: "ПРОВЕРКА ОТГРУЗОЧНЫХ" } },
   );
-  expect(screen.getByText("Найдено 1 из 28")).toBeVisible();
+  expect(screen.getByText("Найдено 1 из 29")).toBeVisible();
   expect(
     screen.getByRole("heading", { name: "Проверка отгрузочных документов" }),
   ).toBeVisible();
   expect(
-    screen.queryByRole("link", { name: /Открыть/ }),
-  ).not.toBeInTheDocument();
+    screen.getByRole("link", {
+      name: /Открыть.*Проверка отгрузочных документов/,
+    }),
+  ).toHaveAttribute("href", "#/modules/shipment_documents");
   expect(
     screen.queryByRole("button", { name: /Запустить/ }),
   ).not.toBeInTheDocument();
@@ -141,11 +154,18 @@ it("ищет инициативы по названию и не даёт зап�
 
 it("форматирует все названия и типы только в представлении карточек", () => {
   const { container } = render(<ProjectsPage />);
+  for (const module of modules) {
+    const heading = screen.getByRole("heading", { name: module.title });
+    const card = heading.closest<HTMLElement>(".project-card")!;
+    expect(within(card).getByText(module.description)).toBeVisible();
+    if (module.id === "order_invoice_reconciliation")
+      expect(within(card).getByText("Высокий")).toBeVisible();
+  }
   const titles = Array.from(
     container.querySelectorAll(".project-card h3"),
     (title) => title.textContent,
   );
-  expect(titles).toHaveLength(28);
+  expect(titles).toHaveLength(29);
   expect(titles.every((title) => /^\p{Lu}/u.test(title ?? ""))).toBe(true);
   expect(titles).toEqual(
     expect.arrayContaining([
@@ -203,7 +223,7 @@ it("раскладывает группы и перераспределяет о
   const { container } = render(<ProjectsPage />);
   expect(
     container.querySelectorAll('section[aria-label="ВЭД"] .project-row-of-2'),
-  ).toHaveLength(4);
+  ).toHaveLength(2);
   expect(
     container.querySelectorAll(
       'section[aria-label="Коммерческий отдел"] .project-row-of-3',

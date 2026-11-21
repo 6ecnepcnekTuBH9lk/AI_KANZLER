@@ -21,6 +21,9 @@ env/
 node_modules/
 frontend/node_modules/
 frontend/dist/
+*.tsbuildinfo
+.cache/
+.vite/
 
 # Environment / secrets
 .env
@@ -28,18 +31,29 @@ frontend/dist/
 !.env.example
 config.yaml
 secrets.*
+credentials.*
 *.pem
 *.key
+*.p12
+*.pfx
 
 # Local databases
 *.db
 *.sqlite
 *.sqlite3
+*.db-wal
+*.db-shm
+*.sqlite-wal
+*.sqlite-shm
+*.sqlite3-wal
+*.sqlite3-shm
 
 # Runtime data
 data/uploads/
 data/results/
 data/database/
+/data/reference/
+/test-results/
 logs/
 *.log
 
@@ -48,6 +62,9 @@ source_materials/
 *.xlsx
 *.xls
 *.xlsm
+*.xlsb
+*.doc
+*.docx
 
 # Skill archives
 *.zip
@@ -59,9 +76,5 @@ Thumbs.db
 # Temporary files
 ~$*
 *.tmp
-# Local certificates references and acceptance artifacts
-data/reference/certificates/
-test-results/certificates-local/
-test-results/certificates-fix/
-data/reference/shipment_schedule/
-test-results/shipment-schedule/
+*.temp
+*.swp

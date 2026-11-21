@@ -48,6 +48,8 @@ import { modules, moduleHref, type ModuleId } from "./config/modules";
 import { HomePage } from "./pages/HomePage";
 import { CertificatesPage } from "./pages/CertificatesPage";
 import { ShipmentSchedulePage } from "./pages/ShipmentSchedulePage";
+import { ShipmentDocumentsPage } from "./pages/ShipmentDocumentsPage";
+import { OrderInvoicePage } from "./pages/OrderInvoicePage";
 import { HistoryPage } from "./pages/HistoryPage";
 import { ProjectsPage } from "./pages/ProjectsPage";
 
@@ -418,7 +420,7 @@ export function Details({
               {row.candidates.map((c: DataRow) => (
                 <details key={c.code}>
                   <summary>
-                    {c.code} — {String(c.verdict).toUpperCase()}
+                    {c.code} - {String(c.verdict).toUpperCase()}
                   </summary>
                   <a
                     href={`https://www.alta.ru/tnved/code/${c.code}/`}
@@ -427,7 +429,7 @@ export function Details({
                   >
                     {c.code}
                   </a>{" "}
-                  — {c.description}
+                  - {c.description}
                   <p>
                     {[
                       ...(c.reasons || []),
@@ -480,7 +482,7 @@ export function Details({
               [
                 "preseason",
                 row.preseason_estimated
-                  ? "Предсезон, ед. — оценка"
+                  ? "Предсезон, ед. - оценка"
                   : "Предсезон, ед.",
               ],
               ["deadline", "Срок реализации"],
@@ -727,12 +729,12 @@ export function Summary({ result }: { result: DataRow }) {
               plan_units: "План на дату",
               season_fact: "Факт сезона",
               forecast: "Прогноз",
-              preseason: "Предсезон — оценка",
+              preseason: "Предсезон - оценка",
             };
             return (
               <div className="coverage-value" key={key}>
                 <Text type="secondary">
-                  {labels[key]} · {c.known_count} артикулов
+                  {labels[key]} - {c.known_count} артикулов
                 </Text>
                 <div>
                   <strong>{format(c.known_sum, key)} ед.</strong>
@@ -945,7 +947,7 @@ function ModulePage({
         <Card className="run-status">
           <Space>
             <Status value={job.status} />
-            <Text strong>{job.title}</Text>
+            <Text strong>{module === "merchandise" ? job.title.replace(/ · (?=\d{2}\.\d{2}\.\d{4}$)/, " - ") : job.title}</Text>
             <Text type="secondary">{job.message}</Text>
           </Space>
           {isRunning(job) && (
@@ -1006,7 +1008,7 @@ function ModulePage({
                 job.result.quality_summary && (
                   <details open>
                     <summary>
-                      Группы проблем — {job.result.quality_summary.length};
+                      Группы проблем - {job.result.quality_summary.length};
                       детализация по артикулам ниже
                     </summary>
                     <ResultTable
@@ -1128,11 +1130,15 @@ export default function App() {
   const { path, jobId } = useRoute();
   const activeModule = modules.find((module) => module.route === path);
   const RunPage =
-    activeModule?.id === "shipment_schedule"
-      ? ShipmentSchedulePage
-      : activeModule?.id === "certificates"
-        ? CertificatesPage
-        : ModulePage;
+    activeModule?.id === "order_invoice_reconciliation"
+      ? OrderInvoicePage
+      : activeModule?.id === "shipment_documents"
+        ? ShipmentDocumentsPage
+        : activeModule?.id === "shipment_schedule"
+          ? ShipmentSchedulePage
+          : activeModule?.id === "certificates"
+            ? CertificatesPage
+            : ModulePage;
   const [lastJobs, setLastJobs] = useState<Partial<Record<ModuleId, string>>>(
     {},
   );

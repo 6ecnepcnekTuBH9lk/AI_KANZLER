@@ -60,7 +60,7 @@ it.each([{ limit: 6 }, { limit: undefined }])(
       async () =>
         new Response(
           JSON.stringify({
-            total: 1,
+            total: 2,
             items: [
               {
                 id: "saved",
@@ -70,6 +70,15 @@ it.each([{ limit: 6 }, { limit: undefined }])(
                 created_at: "2026-11-19T10:00:00Z",
                 output_name: "result.xlsx",
                 files: [{ name: "Номенклатура.xlsx" }],
+              },
+              {
+                id: "documents",
+                module: "shipment_documents",
+                status: "completed",
+                title: "Отгрузочные документы",
+                created_at: "2026-11-19T11:00:00Z",
+                result: { reports: { ru: "ru.xlsx", en: "en.xlsx" } },
+                files: [],
               },
             ],
           }),
@@ -82,6 +91,20 @@ it.each([{ limit: 6 }, { limit: undefined }])(
     expect(
       screen.getByRole("link", { name: "Скачать: Задание ВЭД" }),
     ).toHaveAttribute("href", "/api/tnved/runs/saved/export");
+    const documentActions = screen
+      .getByRole("link", { name: "Открыть: Отгрузочные документы" })
+      .closest(".operation-actions");
+    for (const language of ["ru", "en"]) {
+      const link = screen.getByRole("link", {
+        name: `Скачать ${language.toUpperCase()}`,
+      });
+      expect(documentActions).toContainElement(link);
+      expect(link.querySelector('[data-icon="download"]')).toBeInTheDocument();
+      expect(link).toHaveAttribute(
+        "href",
+        `/api/shipment-documents/runs/documents/export/${language}`,
+      );
+    }
     expect(
       screen.getAllByRole("columnheader").map((header) => header.textContent),
     ).toEqual(["Дата", "Модуль", "Статус", "Действия"]);
@@ -249,7 +272,7 @@ describe("Русский интерфейс", () => {
         />
       </ConfigProvider>,
     );
-    expect(screen.getByText("6110201000 — UNRESOLVED")).toBeInTheDocument();
+    expect(screen.getByText("6110201000 - UNRESOLVED")).toBeInTheDocument();
     expect(screen.getByText("12 петель по горизонтали")).toBeInTheDocument();
     expect(screen.getByText("Код не подтверждён")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "6110201000" })).toHaveAttribute(

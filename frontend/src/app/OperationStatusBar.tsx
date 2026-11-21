@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { stateNames, type Job } from "../api";
 import { Status } from "./Status";
 
@@ -11,6 +12,23 @@ function timestamp(value?: string | null) {
   if (!value) return null;
   const date = new Date(value);
   return Number.isFinite(date.getTime()) ? date : null;
+}
+
+function OperationMeta({
+  children,
+  label,
+}: {
+  children: ReactNode;
+  label?: string;
+}) {
+  return (
+    <span className="ved-operation-meta">
+      <span className="ved-operation-separator" aria-hidden="true">
+        -
+      </span>
+      <span aria-label={label}>{children}</span>
+    </span>
+  );
 }
 
 export function OperationStatusBar({
@@ -67,21 +85,21 @@ export function OperationStatusBar({
       ) : (
         <>
           {started && (
-            <span className="ved-operation-meta">
+            <OperationMeta>
               Запущено:{" "}
               <time dateTime={startedAt}>{localDateTime.format(started)}</time>
-            </span>
+            </OperationMeta>
           )}
           {created && !started && (
-            <span className="ved-operation-meta">
+            <OperationMeta>
               Создано:{" "}
               <time dateTime={job?.created_at}>
                 {localDateTime.format(created)}
               </time>
-            </span>
+            </OperationMeta>
           )}
           {finished && (
-            <span className="ved-operation-meta">
+            <OperationMeta>
               Завершено:{" "}
               <time dateTime={job?.finished_at ?? undefined}>
                 {(created?.toDateString() === finished.toDateString()
@@ -89,19 +107,14 @@ export function OperationStatusBar({
                   : localDateTime
                 ).format(finished)}
               </time>
-            </span>
+            </OperationMeta>
           )}
-          {duration && (
-            <span className="ved-operation-meta">Длительность: {duration}</span>
-          )}
-          {stage && <span className="ved-operation-meta">Этап: {stage}</span>}
+          {duration && <OperationMeta>Длительность: {duration}</OperationMeta>}
+          {stage && <OperationMeta>Этап: {stage}</OperationMeta>}
           {showProgress && (
-            <span
-              className="ved-operation-meta"
-              aria-label={`Прогресс ${job.progress} %`}
-            >
+            <OperationMeta label={`Прогресс ${job.progress} %`}>
               {job.progress} %
-            </span>
+            </OperationMeta>
           )}
         </>
       )}

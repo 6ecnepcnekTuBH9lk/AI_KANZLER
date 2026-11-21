@@ -1,7 +1,13 @@
 export type DataRow = Record<string, any>;
 export type Job = {
   id: string;
-  module: "merchandise" | "tnved" | "certificates" | "shipment_schedule";
+  module:
+    | "merchandise"
+    | "tnved"
+    | "certificates"
+    | "shipment_schedule"
+    | "shipment_documents"
+    | "order_invoice_reconciliation";
   title: string;
   status: "queued" | "running" | "awaiting_review" | "completed" | "failed";
   progress: number;

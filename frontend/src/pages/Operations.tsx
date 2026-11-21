@@ -1,14 +1,28 @@
 import { useEffect, useState } from "react";
-import { Alert, Button, Empty, Space, Table } from "antd";
+import { Alert, Button, Empty, Table } from "antd";
 import { DownloadOutlined } from "@ant-design/icons";
 import { allRows, api, isRunning, type Job } from "../api";
 import { modules, moduleHref } from "../config/modules";
 import { Status } from "../app/Status";
 
+const bilingualRoutes = {
+  shipment_documents: "shipment-documents",
+  order_invoice_reconciliation: "order-invoice-reconciliation",
+};
+
 export function Operations({ limit }: { limit?: number }) {
   const [jobs, setJobs] = useState<Job[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const actionWidth = jobs.some(
+    (job) =>
+      job.module in bilingualRoutes &&
+      job.status === "completed" &&
+      job.result?.reports?.ru &&
+      job.result?.reports?.en,
+  )
+    ? 304
+    : 200;
   useEffect(() => {
     let active = true;
     let timer: ReturnType<typeof setTimeout>;
@@ -52,7 +66,7 @@ export function Operations({ limit }: { limit?: number }) {
         loading={loading}
         size="small"
         rowKey="id"
-        scroll={{ x: 600 }}
+        scroll={{ x: 400 + actionWidth }}
         pagination={limit ? false : { pageSize: 25 }}
         locale={{
           emptyText: error ? (
@@ -100,11 +114,13 @@ export function Operations({ limit }: { limit?: number }) {
           },
           {
             title: "Действия",
-            width: 200,
+            width: actionWidth,
             render: (_, job) => {
               const module = modules.find((module) => module.id === job.module);
+              const bilingual =
+                bilingualRoutes[job.module as keyof typeof bilingualRoutes];
               return (
-                <Space wrap>
+                <div className="operation-actions">
                   {module && (
                     <Button
                       size="small"
@@ -114,17 +130,34 @@ export function Operations({ limit }: { limit?: number }) {
                       Открыть
                     </Button>
                   )}
-                  {job.status === "completed" && job.output_name && (
-                    <Button
-                      size="small"
-                      href={`/api/${job.module}/runs/${encodeURIComponent(job.id)}/export`}
-                      aria-label={`Скачать: ${job.title}`}
-                      icon={<DownloadOutlined />}
-                    >
-                      Скачать
-                    </Button>
-                  )}
-                </Space>
+                  {job.status === "completed" &&
+                    bilingual &&
+                    (["ru", "en"] as const).map(
+                      (language) =>
+                        job.result?.reports?.[language] && (
+                          <Button
+                            key={language}
+                            size="small"
+                            icon={<DownloadOutlined aria-hidden="true" />}
+                            href={`/api/${bilingual}/runs/${encodeURIComponent(job.id)}/export/${language}`}
+                          >
+                            Скачать {language.toUpperCase()}
+                          </Button>
+                        ),
+                    )}
+                  {job.status === "completed" &&
+                    !bilingual &&
+                    job.output_name && (
+                      <Button
+                        size="small"
+                        href={`/api/${job.module}/runs/${encodeURIComponent(job.id)}/export`}
+                        aria-label={`Скачать: ${job.title}`}
+                        icon={<DownloadOutlined />}
+                      >
+                        Скачать
+                      </Button>
+                    )}
+                </div>
               );
             },
           },

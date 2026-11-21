@@ -18,6 +18,10 @@ from app.modules.certificates.router import router as certificates_router
 from app.modules.certificates.service import run as certificates_run
 from app.modules.merchandise.router import router as merchandise_router
 from app.modules.merchandise.service import run as merchandise_run
+from app.modules.order_invoice_reconciliation.router import router as order_invoice_router
+from app.modules.order_invoice_reconciliation.service import run as order_invoice_run
+from app.modules.shipment_documents.router import router as shipment_documents_router
+from app.modules.shipment_documents.service import run as shipment_documents_run
 from app.modules.shipment_schedule.router import router as shipment_schedule_router
 from app.modules.shipment_schedule.service import run as shipment_schedule_run
 from app.modules.tnved.router import router as tnved_router
@@ -36,6 +40,8 @@ def create_app(settings=None, services=None):
             "merchandise": merchandise_run,
             "certificates": certificates_run,
             "shipment_schedule": shipment_schedule_run,
+            "shipment_documents": shipment_documents_run,
+            "order_invoice_reconciliation": order_invoice_run,
         }
     )
 
@@ -104,6 +110,8 @@ def create_app(settings=None, services=None):
                 "Коды ТН ВЭД",
                 "Сопоставление сертификатов",
                 "График отгрузок",
+                "Проверка отгрузочных документов",
+                "Сверка заказов и инвойсов",
             ],
             "alta_source": "https://www.alta.ru/tnved/",
             "resources": [
@@ -119,6 +127,8 @@ def create_app(settings=None, services=None):
     app.include_router(merchandise_router)
     app.include_router(certificates_router)
     app.include_router(shipment_schedule_router)
+    app.include_router(shipment_documents_router)
+    app.include_router(order_invoice_router)
     dist = ROOT / "frontend/dist"
     if (dist / "assets").exists():
         app.mount("/assets", StaticFiles(directory=dist / "assets"), name="assets")

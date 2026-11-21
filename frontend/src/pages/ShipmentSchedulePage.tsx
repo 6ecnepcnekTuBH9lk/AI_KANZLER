@@ -355,7 +355,7 @@ function PreviewDecisions({
                     issue.sheet,
                     issue.row,
                     issue.article,
-                    issue.message,
+                    issue.message.replace(" · New Quantity:", " - New Quantity:"),
                   ]
                     .filter(Boolean)
                     .join(" - ")}
@@ -369,7 +369,10 @@ function PreviewDecisions({
                           value={decisions.answers[issue.id] || undefined}
                           disabled={disabled}
                           options={Object.entries(issue.options).map(
-                            ([value, text]) => ({ value, label: text }),
+                            ([value, text]) => ({
+                              value,
+                              label: text.startsWith(value + " · ") ? value + " - " + text.slice(value.length + 3) : text,
+                            }),
                           )}
                           onChange={(value) => setAnswer(issue.id!, value)}
                         />
@@ -431,9 +434,9 @@ function RowDetails({
       {row.candidates.map((option) => (
         <details key={option.row}>
           <summary>
-            Существующая строка {option.row} ·{" "}
-            {format(option.values.order_number)} ·{" "}
-            {format(option.values.shipment_date)} ·{" "}
+            Существующая строка {option.row} -{" "}
+            {format(option.values.order_number)} -{" "}
+            {format(option.values.shipment_date)} -{" "}
             {format(option.values.quantity)} шт.
           </summary>
           <p>
@@ -442,7 +445,7 @@ function RowDetails({
                 ([field, value]) => field.startsWith("price") && value != null,
               )
               .map(([field, value]) => `${label(field)}: ${value}`)
-              .join(" · ")}
+              .join(" - ")}
           </p>
           {Object.entries(option.changes).map(([key, value]) => (
             <div key={key}>
@@ -656,7 +659,7 @@ function TransferTable({
               row.duplicate ? (
                 "Возможный повтор"
               ) : row.warnings.length ? (
-                <Tag>Предупреждения · {row.warnings.length}</Tag>
+                <Tag>Предупреждения - {row.warnings.length}</Tag>
               ) : (
                 "—"
               ),

@@ -184,7 +184,7 @@ function DecisionDetails({ decision }: { decision: Decision }) {
       {decision.candidates.map((candidate) => (
         <details key={refs([candidate])}>
           <summary>
-            {candidate.number} · {refs([candidate])} ·{" "}
+            {candidate.number} - {refs([candidate])} -{" "}
             {candidate.disposition
               ? dispositions[candidate.disposition]
               : candidate.eligible
@@ -522,7 +522,7 @@ export function CertificatesPage({ definition, jobId, onCreated }: Props) {
                       <button
                         type="button"
                         className="certificate-reason"
-                        aria-label={`Полное основание для ${row.article} · ${refs([row])}`}
+                        aria-label={`Полное основание для ${row.article} - ${refs([row])}`}
                         onClick={() => setReasonRow(row)}
                       >
                         {value}
@@ -540,7 +540,7 @@ export function CertificatesPage({ definition, jobId, onCreated }: Props) {
         open={Boolean(reasonRow)}
         title={
           reasonRow
-            ? `Основание · ${reasonRow.article} · ${refs([reasonRow])}`
+            ? `Основание - ${reasonRow.article} - ${refs([reasonRow])}`
             : "Основание"
         }
         footer={null}
@@ -550,7 +550,7 @@ export function CertificatesPage({ definition, jobId, onCreated }: Props) {
       </Modal>
       <Drawer
         open={Boolean(selected)}
-        title={selected ? `${selected.article} · ${refs([selected])}` : ""}
+        title={selected ? `${selected.article} - ${refs([selected])}` : ""}
         size="large"
         onClose={() => setSelected(null)}
       >

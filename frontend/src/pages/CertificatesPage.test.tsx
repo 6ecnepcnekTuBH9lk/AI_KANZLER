@@ -143,11 +143,11 @@ it("открывает сохранённое задание, фильтрует
     screen.queryByRole("separator", { name: /Ширина колонки/ }),
   ).not.toBeInTheDocument();
   fireEvent.click(
-    screen.getByRole("button", { name: "Полное основание для SKU-01 · SS!3" }),
+    screen.getByRole("button", { name: "Полное основание для SKU-01 - SS!3" }),
   );
   const dialog = await screen.findByRole("dialog");
   expect(
-    within(dialog).getByText("Основание · SKU-01 · SS!3"),
+    within(dialog).getByText("Основание - SKU-01 - SS!3"),
   ).toBeInTheDocument();
   expect(within(dialog).getByText(row.reason.trim())).toBeInTheDocument();
   view.unmount();

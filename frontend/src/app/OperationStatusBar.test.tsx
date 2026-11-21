@@ -34,6 +34,14 @@ it("показывает очередь и реальные данные эта�
     "Этап: Проверка реестра",
   );
   expect(screen.getByLabelText("Прогресс 42 %")).toBeVisible();
+  const separators = screen
+    .getByRole("status")
+    .querySelectorAll(".ved-operation-separator");
+  expect(separators).toHaveLength(3);
+  for (const separator of separators) {
+    expect(separator.textContent).toBe("-");
+    expect(separator).toHaveAttribute("aria-hidden", "true");
+  }
 });
 
 it("форматирует время в зоне браузера и пропускает некорректные даты", () => {

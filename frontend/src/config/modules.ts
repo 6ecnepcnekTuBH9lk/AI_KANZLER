@@ -2,6 +2,8 @@ import {
   AuditOutlined,
   BarChartOutlined,
   CalendarOutlined,
+  FileSearchOutlined,
+  SwapOutlined,
   TagsOutlined,
 } from "@ant-design/icons";
 import type { Job } from "../api";
@@ -35,7 +37,7 @@ export const modules: readonly Module[] = [
     title: "Анализ продаж",
     department: "Коммерческий отдел",
     description:
-      "План/факт коллекции, прогноз, операционные сигналы и рекомендации",
+      "Сравнение плановых и фактических продаж, анализ остатков и прогнозов с рекомендациями для коммерческого отдела.",
     icon: BarChartOutlined,
     route: "/modules/merchandise",
     availability: "available",
@@ -45,7 +47,7 @@ export const modules: readonly Module[] = [
     title: "Подбор кодов ТН ВЭД",
     department: "ВЭД",
     description:
-      "Подбор десятизначных кодов по характеристикам с подтверждением Alta.ru",
+      "Автоматический подбор кодов ТН ВЭД для товаров с выделением спорных позиций для проверки специалистом.",
     icon: TagsOutlined,
     route: "/modules/tnved",
     availability: "available",
@@ -55,7 +57,7 @@ export const modules: readonly Module[] = [
     title: "Сопоставление сертификатов",
     department: "ВЭД",
     description:
-      "Проверка и заполнение номеров документов в заказах по актуальному реестру",
+      "Сопоставление товаров из заказов с сертификатами по реестру и выделение позиций для дополнительной проверки.",
     icon: AuditOutlined,
     route: "/modules/certificates",
     availability: "available",
@@ -65,9 +67,29 @@ export const modules: readonly Module[] = [
     title: "График отгрузок",
     department: "ВЭД",
     description:
-      "Перенос товарных позиций из заказов поставщика в действующий график отгрузок",
+      "Перенос товаров из заказов поставщиков в график отгрузок с проверкой данных перед сохранением.",
     icon: CalendarOutlined,
     route: "/modules/shipment_schedule",
+    availability: "available",
+  },
+  {
+    id: "shipment_documents",
+    title: "Проверка отгрузочных документов",
+    department: "ВЭД",
+    description:
+      "Сверка количества товаров между перечнем товара, инвойсом и упаковочным листом по артикулам и размерам.",
+    icon: FileSearchOutlined,
+    route: "/modules/shipment_documents",
+    availability: "available",
+  },
+  {
+    id: "order_invoice_reconciliation",
+    title: "Сверка заказов и инвойсов",
+    department: "ВЭД",
+    description:
+      "Сопоставление заказов поставщиков с инвойсами по товарам, количеству, ценам и срокам с выявлением расхождений.",
+    icon: SwapOutlined,
+    route: "/modules/order_invoice_reconciliation",
     availability: "available",
   },
 ];

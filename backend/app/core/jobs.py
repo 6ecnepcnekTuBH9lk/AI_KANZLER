@@ -31,6 +31,8 @@ class JobExecutor:
                     "tnved": "Классификация ТН ВЭД",
                     "certificates": "Сопоставление сертификатов",
                     "shipment_schedule": "График отгрузок",
+                    "shipment_documents": "Проверка отгрузочных документов",
+                    "order_invoice_reconciliation": "Сверка заказов и инвойсов",
                 }.get(module, "Анализ коллекции"),
                 file_ids=files,
                 options=options,
@@ -97,11 +99,21 @@ class JobExecutor:
                     db.add(WeeklyValue(job_id=identifier, **row))
                 job = db.get(Job, identifier)
                 job.result, job.output_name = result, output_name
-                if module == "shipment_schedule" and options.get("stage") == "preview" and output is None:
+                waiting = output is None and (
+                    module == "shipment_schedule"
+                    and options.get("stage") == "preview"
+                    or module == "shipment_documents"
+                    and result.get("questions")
+                    or module == "order_invoice_reconciliation"
+                    and options.get("stage") == "preview"
+                )
+                if waiting:
                     job.status, job.progress, job.message = (
                         "awaiting_review",
                         100,
-                        "Проверьте предварительный перенос",
+                        "Проверьте предварительный перенос"
+                        if module == "shipment_schedule"
+                        else "Уточните структуру документов",
                     )
                 else:
                     job.output_path = str(output)
