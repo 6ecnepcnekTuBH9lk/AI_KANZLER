@@ -388,7 +388,7 @@ export function OrderInvoicePage({
         job={current}
         error={error}
         loading={Boolean(jobId && !current)}
-        submitting={busy && !current}
+        submitting={busy}
         startedAt={current?.result?.started_at}
       />
       {!jobId && !error && !busy && (

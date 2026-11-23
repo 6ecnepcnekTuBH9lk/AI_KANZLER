@@ -73,7 +73,19 @@ export function OperationStatusBar({
       ? job?.message
       : null;
   const showProgress =
-    state === "running" && job && job.progress > 0 && job.progress <= 100;
+    !failed &&
+    (submitting ||
+      state === "queued" ||
+      state === "running" ||
+      (loading && !job));
+  const percent =
+    !submitting &&
+    state === "running" &&
+    job &&
+    job.progress > 0 &&
+    job.progress <= 100
+      ? job.progress
+      : undefined;
   return (
     <div className="ved-operation-status" role={failed ? "alert" : "status"}>
       <span className="muted">Статус</span>
@@ -111,12 +123,20 @@ export function OperationStatusBar({
           )}
           {duration && <OperationMeta>Длительность: {duration}</OperationMeta>}
           {stage && <OperationMeta>Этап: {stage}</OperationMeta>}
-          {showProgress && (
-            <OperationMeta label={`Прогресс ${job.progress} %`}>
-              {job.progress} %
+          {percent !== undefined && (
+            <OperationMeta label={`Прогресс ${percent} %`}>
+              {percent} %
             </OperationMeta>
           )}
         </>
+      )}
+      {showProgress && (
+        <progress
+          className="ved-operation-progress"
+          aria-label="Прогресс задания"
+          max={100}
+          value={percent}
+        />
       )}
     </div>
   );

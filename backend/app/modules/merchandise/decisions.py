@@ -18,18 +18,31 @@ OPERATION_ORDER = [
 ]
 
 
-def second_wave(f, m, p, control, end):
+def second_wave(f, m, p, control, end, *, revised=False):
     if not p or not (p.get("second_date") or p.get("second_qty")):
         return None
     delivery = p.get("second_date")
     base = m["base"]
-    target = base * 0.7 if base is not None and base > 0 else None
+    article_target = p.get("target", m.get("target"))
+    rate = (
+        0.7
+        if not revised
+        else min(article_target, 0.7)
+        if article_target and 0 < article_target <= 1
+        else None
+    )
+    target = base * rate if base is not None and base > 0 and rate is not None else None
     actual = f.get("second_actual")
     before = (actual is not None and control < actual) or (
         actual is None and f.get("second_not_arrived") is True
     )
     first = f.get("first_batch_sales")
-    if first is None and before:
+    if revised:
+        # This FACT snapshot is later than the control Sunday. A cumulative sales
+        # cell for a batch has no independent cutoff. Use closed weeks only, and
+        # only if the first batch is known to be the sole contributor.
+        first = m["season_fact"] if before else None
+    elif first is None and before:
         # Skill permits all cumulative sales only before second arrival.
         first = f.get("sales_total")
         if (
@@ -94,7 +107,13 @@ def second_wave(f, m, p, control, end):
             + ", ".join(missing)
             + ". Количество частичного забора не рассчитывается без экономической модели."
         )
-    scenario_sales = f.get("sales_total") if first is None and delivery and control < delivery else None
+    scenario_sales = None
+    if first is None and delivery and control < delivery:
+        if revised:
+            if actual is None:
+                scenario_sales = m["season_fact"]
+        else:
+            scenario_sales = f.get("sales_total")
     scenario_forecast = (
         scenario_sales + m["pace"] * left
         if scenario_sales is not None and m.get("pace") is not None and left is not None
@@ -104,6 +123,8 @@ def second_wave(f, m, p, control, end):
         comment.append(
             "Отдельный условный сценарий предполагает отсутствие досрочного поступления второй партии; не включён в подтверждённый риск и статус."
         )
+        if revised and target is not None and scenario_forecast < target:
+            comment.append(f"В этом сценарии до цели не хватает {target - scenario_forecast:.1f} ед.")
     return {
         "article": f["article"],
         "base": base,

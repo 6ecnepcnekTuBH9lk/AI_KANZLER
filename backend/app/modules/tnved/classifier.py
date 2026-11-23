@@ -8,6 +8,7 @@ from app.modules.tnved.alta import CandidateFinder
 from app.modules.tnved.conditions import Assessment, PathContext
 from app.modules.tnved.features import boolean
 from app.shared.models import TnvedCache
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 
 
 def valid_code(code):
@@ -156,16 +157,27 @@ class ClassificationEngine:
                         )
                     result["comment"] = ". ".join(messages) + "."
                 if result["code"] and self.sessions:
+                    audit = {
+                        "signature": signature,
+                        "code": result["code"],
+                        "evidence": result["evidence"],
+                        "description": result["evidence"]["description"],
+                        "verified_at": datetime.now(UTC),
+                    }
                     with self.sessions.begin() as db:
-                        db.merge(
-                            TnvedCache(
-                                signature=signature,
-                                code=result["code"],
-                                evidence=result["evidence"],
-                                description=result["evidence"]["description"],
-                                verified_at=datetime.now(UTC),
+                        if db.get_bind().dialect.name == "sqlite":
+                            # Jobs can confirm the same signature on different threads.
+                            statement = sqlite_insert(TnvedCache).values(**audit)
+                            db.execute(
+                                statement.on_conflict_do_update(
+                                    index_elements=[TnvedCache.signature],
+                                    set_={
+                                        key: statement.excluded[key] for key in audit if key != "signature"
+                                    },
+                                )
                             )
-                        )
+                        else:
+                            db.merge(TnvedCache(**audit))
             except SourceUnavailable as exc:
                 result.update(
                     code=None,

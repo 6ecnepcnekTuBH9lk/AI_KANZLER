@@ -9,7 +9,7 @@ from app.modules.tnved.comments import user_comment
 from app.modules.tnved.features import extract_features
 from app.modules.tnved.service import run
 from openpyxl import load_workbook
-from test_tnved_rules import BASELINE, EXPECTED, engine, garment
+from test_tnved_rules import BASELINE, EXPECTED, engine, garment, needs_local_fixture
 
 COMMENTS = {
     "CONFIRMED": "",
@@ -32,6 +32,7 @@ def test_tencel_normalization_and_full_branch(name, kind, code):
     assert engine().classify(features)["code"] == code
 
 
+@needs_local_fixture
 def test_tencel_does_not_resolve_independent_denim_condition():
     raw = dict(BASELINE["rows"][11])  # Excel row 13.
     raw.update({"Промышленная или профессиональная одежда": "Нет", "Вельвет-корд с разрезным ворсом": "Нет"})
@@ -43,6 +44,7 @@ def test_tencel_does_not_resolve_independent_denim_condition():
 
 
 @pytest.mark.parametrize("row", [24, 25, 26, 27])
+@needs_local_fixture
 def test_professional_and_ordinary_branches_stay_unresolved(row):
     result = engine().classify(extract_features(BASELINE["rows"][row - 2]))
     assert result["code"] is None
@@ -50,6 +52,7 @@ def test_professional_and_ordinary_branches_stay_unresolved(row):
     assert pair <= {c["code"] for c in result["candidates"] if c["verdict"] == "unresolved"}
 
 
+@needs_local_fixture
 def test_shoe_upper_from_structured_parts():
     features = extract_features(BASELINE["rows"][26])
     assert features.details["материал верха"] == "натуральная замша"
@@ -90,6 +93,7 @@ def test_user_comment_ignores_excluded_branches_and_preserves_evidence():
 
 
 @pytest.mark.parametrize("styled_trailing", [False, True])
+@needs_local_fixture
 def test_real_57_excel_golden_source_header_and_comments(tmp_path, monkeypatch, styled_trailing):
     source = tmp_path / "regression.xlsx"
     source.write_bytes(base64.b64decode(BASELINE["xlsx_base64"]))
@@ -132,6 +136,7 @@ def test_real_57_excel_golden_source_header_and_comments(tmp_path, monkeypatch, 
 
 
 @pytest.mark.parametrize("formula_source", [False, True])
+@needs_local_fixture
 def test_reexport_clears_stale_source_and_comment_and_preserves_formulas(
     tmp_path, monkeypatch, formula_source
 ):

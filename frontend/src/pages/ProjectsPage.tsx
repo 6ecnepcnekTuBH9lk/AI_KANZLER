@@ -25,7 +25,6 @@ const catalog = projects.map((project) => {
     displayName:
       module?.title ??
       project.name.charAt(0).toLocaleUpperCase("ru") + project.name.slice(1),
-    description: module?.description ?? project.description,
     displayType: project.projectType.replace(/^(?:1\/2|[123])\.\s+/, ""),
   };
 });

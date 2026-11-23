@@ -692,6 +692,7 @@ export function ShipmentSchedulePage({
   const [decisions, setDecisions] = useState<Decisions>(emptyDecisions);
   const [rows, setRows] = useState<TransferRow[]>([]);
   const [busy, setBusy] = useState(false);
+  const [loadingDirectory, setLoadingDirectory] = useState(false);
   const [error, setError] = useState("");
   const [refresh, setRefresh] = useState(0);
   const url = jobId ? `${endpoint}/runs/${encodeURIComponent(jobId)}` : "";
@@ -748,6 +749,7 @@ export function ShipmentSchedulePage({
     const token = ++supplierLoad.current;
     setSupplier(undefined);
     setDirectory(undefined);
+    setLoadingDirectory(Boolean(file));
     if (!file) return;
     const data = new FormData();
     data.append("file", file);
@@ -759,6 +761,8 @@ export function ShipmentSchedulePage({
       if (token === supplierLoad.current) setDirectory(loaded);
     } catch (err) {
       if (token === supplierLoad.current) setError((err as Error).message);
+    } finally {
+      if (token === supplierLoad.current) setLoadingDirectory(false);
     }
   }
 
@@ -918,7 +922,7 @@ export function ShipmentSchedulePage({
       <OperationStatusBar
         job={current}
         error={error}
-        submitting={busy && !activePreview}
+        submitting={busy || loadingDirectory}
         loading={Boolean(jobId && !current)}
         startedAt={current?.result?.started_at}
       />

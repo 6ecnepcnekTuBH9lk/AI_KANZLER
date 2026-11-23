@@ -32,6 +32,14 @@ it("сохраняет утверждённые 29 записей, приори�
   expect(projects).toHaveLength(29);
   expect(new Set(projects.map((project) => project.id)).size).toBe(29);
   expect(projects.every((project) => project.description.trim())).toBe(true);
+  for (const module of modules) {
+    expect(
+      projects.find((project) => project.moduleId === module.id)?.description,
+    ).toBe(module.description);
+  }
+  expect(
+    projects.find((project) => project.id === "order-invoices")?.priority,
+  ).toBe("Высокий");
   expect(
     projects
       .filter(

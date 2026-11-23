@@ -78,7 +78,7 @@ class Table:
         return row[c].value if c is not None else None
 
 
-def read_tables(path, data_only=True):
+def read_tables(path, data_only=True, *, header_keys=()):
     """One streaming pass per workbook, merging only header labels, never data."""
     try:
         wb = load_workbook(path, read_only=True, data_only=data_only)
@@ -86,7 +86,7 @@ def read_tables(path, data_only=True):
         for ws in wb:
             iterator = ws.iter_rows()
             head = []
-            for _ in range(min(ws.max_row or 0, 30)):
+            for _ in range(min(ws.max_row or (30 if header_keys else 0), 30)):
                 row = next(iterator, None)
                 if row is None:
                     break
@@ -100,7 +100,7 @@ def read_tables(path, data_only=True):
                 "наименование",
                 "номенклатура",
                 "начальный остаток",
-            }
+            } | set(header_keys)
             for i, row in enumerate(head):
                 score = sum(norm(c.value) in keys for c in row)
                 scores.append((score, i))

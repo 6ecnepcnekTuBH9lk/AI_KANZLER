@@ -19,6 +19,7 @@ const job: Job = {
 it("показывает очередь и реальные данные этапа", () => {
   const view = render(<OperationStatusBar job={job} />);
   expect(screen.getByRole("status")).toHaveTextContent("В очереди");
+  expect(screen.getByRole("progressbar")).not.toHaveAttribute("value");
   expect(screen.getByRole("status")).not.toHaveTextContent("Этап:");
   view.rerender(
     <OperationStatusBar
@@ -34,6 +35,7 @@ it("показывает очередь и реальные данные эта�
     "Этап: Проверка реестра",
   );
   expect(screen.getByLabelText("Прогресс 42 %")).toBeVisible();
+  expect(screen.getByRole("progressbar")).toHaveAttribute("value", "42");
   const separators = screen
     .getByRole("status")
     .querySelectorAll(".ved-operation-separator");
@@ -42,6 +44,10 @@ it("показывает очередь и реальные данные эта�
     expect(separator.textContent).toBe("-");
     expect(separator).toHaveAttribute("aria-hidden", "true");
   }
+  view.rerender(<OperationStatusBar job={null} submitting />);
+  expect(screen.getByRole("progressbar")).not.toHaveAttribute("value");
+  view.rerender(<OperationStatusBar job={{ ...job, status: "completed" }} />);
+  expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
 });
 
 it("форматирует время в зоне браузера и пропускает некорректные даты", () => {

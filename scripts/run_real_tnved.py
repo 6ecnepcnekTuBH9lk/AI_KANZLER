@@ -1,5 +1,6 @@
 """Live Alta acceptance run, source workbook remains untouched."""
 
+import argparse
 import json
 import sys
 from pathlib import Path
@@ -9,7 +10,9 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "backend"))
 from app.modules.tnved.service import run
 
-path = Path("C:/Users/Ermolenko.i/Downloads/Артикулы_коллеции_ВЛ_27_Нет_кодов_ТНВЭД_2.xlsx")
+parser = argparse.ArgumentParser()
+parser.add_argument("workbook", type=Path)
+path = parser.parse_args().workbook
 output = ROOT / "test-results/real-tnved"
 result, sections, file, name, _ = run(
     [SimpleNamespace(path=path, original_name=path.name)],

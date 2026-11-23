@@ -470,6 +470,85 @@ input:focus-visible {
   grid-column: 3;
   grid-row: 1 / span 2;
 }
+.merchandise-upload .ant-card-body {
+  container-type: inline-size;
+}
+.merchandise-upload .ved-toolbar {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+}
+.merchandise-upload .ved-toolbar-main {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  align-items: stretch;
+  gap: 8px 12px;
+}
+.merchandise-upload .ved-file-picker {
+  display: grid;
+  grid-row: span 2;
+  grid-template-rows: subgrid;
+  width: auto;
+  min-width: 0;
+}
+.merchandise-upload .ved-file-picker .ant-upload .ant-btn {
+  min-height: 36px;
+  height: 100%;
+  padding-inline: 8px;
+  line-height: 1.25;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.merchandise-upload-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.merchandise-upload-actions .ant-btn {
+  height: 36px;
+}
+.merchandise-references {
+  margin-block: 16px;
+  overflow-wrap: anywhere;
+}
+.merchandise-references ul {
+  list-style: none;
+  padding: 0;
+  margin: 8px 0;
+}
+.merchandise-references li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) max-content;
+  align-items: center;
+  gap: 8px 12px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--kanzler-rule);
+}
+.merchandise-references small {
+  display: block;
+  color: var(--kanzler-muted);
+}
+@container (width < 920px) {
+  .merchandise-upload .ved-toolbar {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@container (width < 535px) {
+  .merchandise-upload .ved-toolbar-main {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .merchandise-upload .ved-toolbar-download {
+    margin-inline-start: 0;
+  }
+  .merchandise-upload-actions {
+    justify-content: flex-start;
+  }
+  .merchandise-upload .ved-file-picker .ant-upload .ant-btn {
+    min-height: 52px;
+  }
+}
 @container (width < 640px) {
   .order-invoice-upload .ved-toolbar-main {
     grid-template-columns: minmax(0, 15.5rem) minmax(0, 15rem);
@@ -819,6 +898,16 @@ input:focus-visible {
   display: inline-flex;
   align-items: center;
   gap: var(--operation-gap);
+  min-width: 0;
+}
+.ved-operation-progress {
+  flex: 1 0 100%;
+  width: 100%;
+  height: 8px;
+  accent-color: var(--kanzler-accent, var(--kanzler-ink));
+}
+.sales-quality {
+  margin-block-end: 16px;
   min-width: 0;
 }
 .ved-operation-separator {

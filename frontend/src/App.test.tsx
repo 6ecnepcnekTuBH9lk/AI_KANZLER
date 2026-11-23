@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 import {
+  act,
   render,
   screen,
   fireEvent,
@@ -16,6 +17,130 @@ afterEach(() => {
   vi.restoreAllMocks();
   window.history.replaceState(null, "", "/");
   window.localStorage.clear();
+});
+
+it("загружает справочник по роли и показывает замену сразу после сохранения", async () => {
+  window.history.replaceState(null, "", "/#/modules/merchandise");
+  const saved = {
+    version: "partial",
+    files: { report: { name: "Эталон.xlsx", updated_at: "2026-11-23" } },
+  };
+  const fetcher = vi
+    .spyOn(globalThis, "fetch")
+    .mockImplementation(
+      async (_, options) =>
+        new Response(
+          JSON.stringify(
+            options?.method === "PUT" ? saved : { version: null, files: {} },
+          ),
+        ),
+    );
+  const { container } = render(<App />);
+  await screen.findByText("Не загружены", { exact: true });
+  expect(
+    screen.getByRole("button", { name: "Актуальный анализ продаж" }),
+  ).toBeVisible();
+  expect(screen.getAllByRole("button", { name: /^Загрузить / })).toHaveLength(
+    5,
+  );
+  expect(
+    screen.queryByRole("button", { name: /справочники ZIP/ }),
+  ).not.toBeInTheDocument();
+  fireEvent.change(
+    container.querySelector('.merchandise-references input[type="file"]')!,
+    {
+      target: { files: [new File(["book"], "Эталон.xlsx")] },
+    },
+  );
+  expect(
+    await screen.findByRole("button", { name: "Заменить Эталон отчёта" }),
+  ).toBeVisible();
+  expect(screen.getByText("Сохранено 1 из 5")).toBeVisible();
+  expect(
+    screen.getByRole("button", { name: "Запустить анализ" }),
+  ).toBeDisabled();
+  expect(fetcher).toHaveBeenCalledWith(
+    "/api/merchandise/references/report",
+    expect.objectContaining({ method: "PUT" }),
+  );
+});
+
+it("показывает статичные группы качества и ищет по русифицированным значениям", async () => {
+  window.history.replaceState(null, "", "/#/modules/merchandise?job=done");
+  let qualityRequests = 0;
+  let resumeQuality: (() => void) | undefined;
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (url) => {
+    const path = String(url);
+    if (path.includes("/data-quality") && ++qualityRequests === 2) {
+      await new Promise<void>((resolve) => {
+        resumeQuality = resolve;
+      });
+    }
+    return new Response(
+      JSON.stringify(
+        path.includes("/api/jobs/")
+          ? {
+              id: "done",
+              module: "merchandise",
+              status: "completed",
+              title: "ОЗ26 · 30.08.2026",
+              files: [{ name: "Прежний источник.xlsx" }],
+              result: {
+                summary: { count: 1 },
+                counts: {},
+                display_summary: {},
+                schemas: {
+                  "data-quality": [["message", "Проблема FACT"]],
+                  articles: [["article", "Артикул"]],
+                },
+                quality_summary: [
+                  { message: "Проверка Target ST — WB", affected_articles: 1 },
+                ],
+              },
+            }
+          : path.includes("/data-quality")
+            ? {
+                total: 1,
+                items: [{ message: "Нет FACT за неделю" }],
+              }
+            : path.includes("/articles")
+              ? { total: 1, items: [{ article: "6A-RESULT" }] }
+              : { files: {}, version: null },
+      ),
+    );
+  });
+  render(<App />);
+  await screen.findByText("ОЗ26 - 30.08.2026");
+  expect(
+    screen.queryByText("Источники открытого задания"),
+  ).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("tab", { name: "Качество данных" }));
+  const group = screen.getByRole("region", { name: "Группы проблем - 1" });
+  expect(group.querySelector("details")).toBeNull();
+  expect(
+    within(group).getByText(
+      "Проверка целевого процента реализации - Аутлеты и маркетплейсы",
+    ),
+  ).toBeVisible();
+  expect(
+    await screen.findByText("Нет данных о продажах за неделю"),
+  ).toBeVisible();
+  expect(
+    screen.queryByRole("button", { name: "Обновить" }),
+  ).not.toBeInTheDocument();
+  const search = screen.getByLabelText("Поиск по результатам");
+  fireEvent.change(search, { target: { value: "продажах за неделю" } });
+  expect(screen.getByText("Найдено: 1")).toBeVisible();
+  fireEvent.change(search, { target: { value: "нет совпадений" } });
+  expect(screen.getByText("Найдено: 0")).toBeVisible();
+  fireEvent.click(screen.getByRole("tab", { name: "Артикулы" }));
+  await screen.findByText("6A-RESULT");
+  fireEvent.click(screen.getByRole("tab", { name: "Качество данных" }));
+  await waitFor(() => expect(resumeQuality).toBeTypeOf("function"));
+  fireEvent.click(screen.getByRole("tab", { name: "Артикулы" }));
+  await screen.findByText("6A-RESULT");
+  await act(async () => resumeQuality?.());
+  expect(screen.getByText("6A-RESULT")).toBeVisible();
 });
 
 it("показывает в настройках четыре параметра из API", async () => {
@@ -113,7 +238,7 @@ it.each([{ limit: 6 }, { limit: undefined }])(
 );
 
 it.each([
-  ["merchandise", "Загрузите три актуальных файла, чтобы начать анализ"],
+  ["merchandise", "Загрузите четыре актуальных файла, чтобы начать анализ"],
   ["tnved", "Выберите файлы для начала работы"],
   ["certificates", "Выберите файлы для начала работы"],
 ])("использует общую иллюстрацию заглушки для %s", (module, message) => {

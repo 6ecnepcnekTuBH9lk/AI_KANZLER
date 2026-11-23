@@ -1,5 +1,9 @@
 # Проверки проекта
 
+## Чистый клон и локальные регрессии
+
+Полный прогон на чистом клоне выполняет синтетические сценарии и тесты публичных карточек Alta. Проверки с корпоративными эталонами помечаются как пропущенные, если локальные файлы не подключены. Для их выполнения предоставьте корпоративные снимки в `backend/tests/fixtures/merchandise/` и локальные `baseline.json`, `expected.json` в `backend/tests/fixtures/tnved/`. Для коммерческой регрессии дополнительно подключите исторические книги по [README](../README.md#локальные-корпоративные-ресурсы). Исторические протоколы `ACCEPTANCE.md`, `MERCHANDISE_FOLLOWUP_REPORT.md` и материалы `source-review/` хранятся локально.
+
 ## Коммерческая доработка после Skill — 08.09.2026
 
 `pytest -q`: **255 passed**. Ruff check и format --check прошли. Frontend: **12 passed**;
@@ -15,7 +19,7 @@ Verifier использует только изолированную БД `test
 
 Проверены 41 453 ячейки XLSX, все сохранённые API/SQLite-разделы, исходные SHA, прежний экспорт,
 живые сводка/карточка/история. Визуально проверены 11 листов; даты дополнительно проверены по типу и Excel-формату.
-Полный протокол: [MERCHANDISE_FOLLOWUP_REPORT.md](MERCHANDISE_FOLLOWUP_REPORT.md).
+Полный протокол в локальном файле `MERCHANDISE_FOLLOWUP_REPORT.md`.
 
 ## Точечная доработка ТН ВЭД: TENCEL и Excel — 08.09.2026
 
@@ -30,7 +34,7 @@ lint, typecheck, build прошли. Предупреждения jsdom и ра�
 у UNRESOLVED. Повторная обработка очищает прежние технические комментарии/ссылки и сохраняет
 формулы/соседние данные. Полный engine и его строгие правила не изменены.
 
-Живой запуск: `python -X utf8 scripts/run_real_tnved.py`, затем
+Живой запуск: `python -X utf8 scripts/run_real_tnved.py <xlsx>`, затем
 `python -X utf8 scripts/verify_tnved_delivery.py`. Второй скрипт сверяет все 57 решений и ячейки
 F/L/M, сравнивает комментарии/источники со Skill и проверяет OOXML. Снимок предыдущих 17 решений
 и полных комментариев — `test-results/real-tnved/followup-before.json`; исторический baseline
@@ -59,7 +63,7 @@ Baseline содержит исходный XLSX в base64 и SHA256, app_before 
 .venv\Scripts\python.exe -X utf8 -m pytest backend/tests/test_tnved.py backend/tests/test_tnved_rules.py -q
 .venv\Scripts\python.exe -X utf8 scripts/inspect_tnved_regression.py
 # После полного pytest, Ruff и frontend-проверок:
-.venv\Scripts\python.exe -X utf8 scripts/run_real_tnved.py
+.venv\Scripts\python.exe -X utf8 scripts/run_real_tnved.py '<путь к XLSX>'
 .venv\Scripts\python.exe -X utf8 scripts/verify_tnved_delivery.py
 ```
 
@@ -73,7 +77,7 @@ SHA256 оригинала/Skill, состав ZIP, неизменность ис
 Финальный live-прогон выполнен: **17 CONFIRMED / 40 UNRESOLVED / 0 ошибок Alta**.
 Все 57 строк совпали с expected.json. `verify_tnved_delivery.py` завершился успешно:
 исходный SHA256 сохранён, изменены только целевой worksheet и styles, файл открывается.
-Изменённые строки и отличия от Skill перечислены в [ACCEPTANCE.md](ACCEPTANCE.md).
+Изменённые строки и отличия от Skill перечислены в локальном файле `ACCEPTANCE.md`.
 
 Дополнительный Excel-тест сохраняет настоящие drawing/image/relationship parts и custom XML
 побайтно; для создания рисунка не нужна дополнительная зависимость Pillow.

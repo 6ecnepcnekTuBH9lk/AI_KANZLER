@@ -10,7 +10,7 @@ from datetime import date, datetime, timedelta
 from statistics import mean
 
 import pytest
-from app.modules.merchandise import importers, presentation, reporting
+from app.modules.merchandise import history, importers, presentation, reporting
 from app.modules.merchandise.service import run
 from app.shared.excel import norm
 from openpyxl import load_workbook
@@ -20,6 +20,12 @@ from scripts.merchandise_fixture import DIRECTORY, materialize, snapshot
 
 @pytest.fixture(scope="module")
 def golden_run(tmp_path_factory):
+    if not all(
+        (DIRECTORY / name).is_file() for name in ("inputs.json", "expected.json", "arithmetic_baseline.json")
+    ):
+        pytest.skip("Локальный коммерческий эталон отсутствует.")
+    if not all((history.resource_directory() / name).is_file() for name in history.REQUIRED_FILES):
+        pytest.skip("Локальные исторические книги отсутствуют.")
     directory = tmp_path_factory.mktemp("golden")
     files = materialize(directory / "inputs")
     result = run(files, {}, directory / "output", lambda *_: None)

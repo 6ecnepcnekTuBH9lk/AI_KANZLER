@@ -1,19 +1,34 @@
 """Read-only resource inventory used during requirements analysis."""
 
 import json
+import sys
 from pathlib import Path
+from xml.etree import ElementTree
+from zipfile import ZipFile
 
-from docx import Document
 from openpyxl import load_workbook
 
 root = Path(__file__).resolve().parents[1]
-source = root / "backend/app/resources/kanzler-merchandise-performance-controller"
+sys.path.insert(0, str(root / "backend"))
+from app.modules.merchandise.history import resource_directory
+
+source = resource_directory()
 out = root / "docs/source-review"
 out.mkdir(parents=True, exist_ok=True)
-doc = Document(source / "Управление ассортиментом.docx")
-text = "\n".join(p.text for p in doc.paragraphs)
-for table in doc.tables:
-    text += "\n\n" + "\n".join(" | ".join(c.text for c in row.cells) for row in table.rows)
+with ZipFile(source / "Управление ассортиментом.docx") as doc:
+    body = ElementTree.fromstring(doc.read("word/document.xml")).find("{*}body")
+
+
+def text_of(element):
+    return "".join(node.text or "" for node in element.iterfind(".//{*}t"))
+
+
+assert body is not None
+text = "\n".join(text_of(p) for p in body.findall("{*}p"))
+for table in body.findall("{*}tbl"):
+    text += "\n\n" + "\n".join(
+        " | ".join(text_of(cell) for cell in row.findall("{*}tc")) for row in table.findall("{*}tr")
+    )
 (out / "corporate-rules.txt").write_text(text, encoding="utf-8")
 inventory = []
 for path in source.glob("*.xlsx"):

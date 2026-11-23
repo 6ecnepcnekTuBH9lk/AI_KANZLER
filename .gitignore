@@ -47,6 +47,9 @@ credentials.*
 *.sqlite-shm
 *.sqlite3-wal
 *.sqlite3-shm
+*.db-journal
+*.sqlite-journal
+*.sqlite3-journal
 
 # Runtime data
 data/uploads/
@@ -54,6 +57,12 @@ data/results/
 data/database/
 /data/reference/
 /test-results/
+/docs/source-review/
+/docs/ACCEPTANCE.md
+/docs/MERCHANDISE_FOLLOWUP_REPORT.md
+/backend/tests/fixtures/merchandise/
+/backend/tests/fixtures/tnved/baseline.json
+/backend/tests/fixtures/tnved/expected.json
 logs/
 *.log
 
@@ -65,6 +74,9 @@ source_materials/
 *.xlsb
 *.doc
 *.docx
+# Use this directory for explicitly approved public examples.
+!/examples/**/*.xlsx
+!/examples/**/*.docx
 
 # Skill archives
 *.zip
@@ -78,3 +90,6 @@ Thumbs.db
 *.tmp
 *.temp
 *.swp
+*.bak
+*.backup
+*.old

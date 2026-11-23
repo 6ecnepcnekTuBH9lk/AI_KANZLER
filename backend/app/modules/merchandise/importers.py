@@ -134,10 +134,13 @@ def select_table(tables, role):
     return max(candidates, key=score)
 
 
-def detect_roles(files):
+def detect_roles(files, revised=False):
     roles = {}
     for f in files:
-        tables = read_tables(f.path)
+        try:
+            tables = read_tables(f.path, header_keys=("target st", "категория") if revised else ())
+        except InputError as exc:
+            raise InputError(f"«{f.original_name}»: {exc.message}") from exc
         detected = [(r, select_table(tables, r)) for r in ("fact", "article", "category")]
         detected = [(r, t) for r, t in detected if t]
         # ARTICLE PLAN may include cached fact columns; target and monthly form distinguish role.
@@ -146,12 +149,22 @@ def detect_roles(files):
         if len(detected) != 1:
             raise InputError(f"Не удалось однозначно определить роль файла «{f.original_name}».")
         role, table = detected[0]
+        if revised and role == "article":
+            title = " ".join(norm(c.value) for row in table.preamble for c in row)
+            wb_marked = re.search(r"\b(?:wb|маркетплейс\w*)\b", title) or any(
+                str(table.get(row, "Артикул") or "").upper().endswith("WB") for _, row in table.rows
+            )
+            if wb_marked and table.col("Дата 2-й", "2-я партия", "Коммерческое окно") is None:
+                role = "wb"
         if role in roles:
             raise InputError("Найдено несколько версий одного типа файла. Оставьте одну актуальную версию.")
         roles[role] = (f, table)
-    if set(roles) != {"fact", "article", "category"}:
+    required = {"fact", "article", "category"} | ({"wb"} if revised else set())
+    if set(roles) != required:
         raise InputError(
-            "Для анализа нужны поартикульный план, категорийный план и актуальный анализ продаж."
+            "Для анализа нужны FACT, ARTICLE PLAN, WB PLAN и CATEGORY PLAN."
+            if revised
+            else "Для анализа нужны поартикульный план, категорийный план и актуальный анализ продаж."
         )
     return roles
 
@@ -170,7 +183,7 @@ def weekly_columns(table):
     return result
 
 
-def metadata(roles, options):
+def metadata(roles, options, revised=False):
     qa = []
     af, article = roles["article"]
     ff, fact = roles["fact"]
@@ -199,16 +212,32 @@ def metadata(roles, options):
         raise InputError(
             "Сезон категорийного плана противоречит поартикульному плану.", {"needs": ["season"]}
         )
+    if revised and not options.get("season"):
+        wf, wb = roles["wb"]
+        wb_seasons = {parse_season(c.value) for row in wb.preamble for c in row} - {None}
+        if file_season := parse_season(wf.original_name):
+            wb_seasons.add(file_season)
+        if wb_seasons - {season}:
+            raise InputError("Сезон WB PLAN не совпадает с ARTICLE PLAN.", {"needs": ["season"]})
     explicit_dates = set()
     for row in fact.preamble:
         for i, cell in enumerate(row):
-            if any(w in norm(cell.value) for w in ("дата анализа", "контрольная дата", "анализ на")):
+            if any(
+                w in norm(cell.value) for w in ("дата анализа", "контрольная дата", "анализ на", "дата среза")
+            ):
                 d = as_date(cell.value) or (as_date(row[i + 1].value) if i + 1 < len(row) else None)
                 if d:
                     explicit_dates.add(d)
     named_date = as_date(ff.original_name)
     weeks = weekly_columns(fact)
-    last_week = max((d for _, d in weeks), default=None)
+    last_week = max(
+        (
+            d
+            for col, d in weeks
+            if not revised or any(number(row[col].value) is not None for _, row in fact.rows)
+        ),
+        default=None,
+    )
     control = as_date(options.get("control_date")) or (
         next(iter(explicit_dates)) if len(explicit_dates) == 1 else named_date
     )
@@ -256,14 +285,20 @@ def metadata(roles, options):
     return season, control, start, end, qa
 
 
-def read_fact(table, season, articles):
+def code_value(value, fmt):
+    if isinstance(value, int | float) and int(value) == value and re.fullmatch("0+", fmt):
+        return str(int(value)).zfill(len(fmt))
+    return str(value).strip() if value is not None else ""
+
+
+def read_fact(table, season, articles, revised=False):
     weekly = weekly_columns(table)
     result = []
     for ri, row in table.rows:
         article = str(table.get(row, "Артикул") or "").strip()
         if not article or norm(article) in ("итого", "артикул", "общий итог"):
             continue
-        if season == "ОЗ26" and not article.startswith("6A"):
+        if season == "ОЗ26" and not article.startswith("6A") and (not revised or article not in articles):
             continue
         if season != "ОЗ26" and article not in articles:
             continue
@@ -279,7 +314,9 @@ def read_fact(table, season, articles):
                 "header": table.paths[ci] if ci is not None else aliases[0],
                 "raw": str(value) if value is not None else None,
             }
-            if key in ("article", "code", "category", "kind", "assortment", "season"):
+            if revised and key == "code":
+                out[key] = code_value(value, row[ci].fmt if ci is not None else "")
+            elif key in ("article", "code", "category", "kind", "assortment", "season"):
                 out[key] = str(value or "").strip()
             elif key.endswith("_date") or key == "second_actual":
                 out[key] = as_date(value)
@@ -333,15 +370,28 @@ def read_fact(table, season, articles):
     return result
 
 
-def read_plans(table, category=False):
+def read_plans(table, category=False, revised=False):
     result = []
+    aliases = (
+        ("Target ST", "Целевой процент реализации сезона", "Целевой Sell-through", "% продаж к дате")
+        if revised and not category
+        else ("% продаж к дате", "Целевой процент реализации сезона", "Целевой Sell-through", "Target ST")
+    )
     for ri, row in table.rows:
         identity = table.get(row, "Вид номенклатуры" if category else "Артикул")
         if identity is None or norm(identity) in ("итого", "общий итог", "артикул"):
             continue
+        raw_target = (
+            table.get(row, "Target ST")
+            if revised and table.col("Target ST") is not None
+            else table.get(row, *aliases)
+        )
+        code_column = table.col("Код")
         item = {
             "article": str(identity).strip() if not category else None,
-            "code": str(table.get(row, "Код") or "").strip(),
+            "code": code_value(row[code_column].value, row[code_column].fmt)
+            if revised and code_column is not None
+            else str(table.get(row, "Код") or "").strip(),
             "category": str(table.get(row, "Категория") or ""),
             "kind": str(table.get(row, "Вид номенклатуры") or ""),
             "assortment": str(table.get(row, "Вид ассортимента") or ""),
@@ -350,27 +400,13 @@ def read_plans(table, category=False):
             "month_mode": "units",
             "weekly_plan": {},
             "invalid_months": False,
-            "target_raw": table.get(
-                row,
-                "% продаж к дате",
-                "Целевой процент реализации сезона",
-                "Целевой Sell-through",
-                "Target ST",
-            ),
-            "target": fraction(
-                table.get(
-                    row,
-                    "% продаж к дате",
-                    "Целевой процент реализации сезона",
-                    "Целевой Sell-through",
-                    "Target ST",
-                )
-            ),
+            "target_raw": raw_target,
+            "target": fraction(raw_target),
             "entry": as_date(table.get(row, "Дата входа")),
             "type": str(table.get(row, "Тип сезонности") or ""),
             "deadline": window_end(table, row),
             "term": str(table.get(row, "Целевой срок реализации", "Нормативный срок реализации") or ""),
-            "second_date": as_date(table.get(row, "Дата 2-й поставки", "Дата второй поставки")),
+            "second_date": as_date(table.get(row, "Дата 2-й поставки", "Дата второй поставки", "Дата 2-й")),
             "second_qty": number(table.get(row, "2-я партия", "Объём 2-й поставки", "Объем 2-й поставки")),
             "monthly_discount": {},
             "monthly_markup": {},

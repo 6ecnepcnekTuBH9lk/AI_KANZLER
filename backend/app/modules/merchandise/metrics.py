@@ -2,6 +2,7 @@ import re
 from datetime import timedelta
 from statistics import mean
 
+from app.modules.merchandise.current import facts_until, tempo
 from app.modules.merchandise.planning import add_months, days
 
 
@@ -140,18 +141,47 @@ def deadline_for(plan, entry, end):
     return None
 
 
-def calculate(fact, plan, trajectory, control, start, end, plan_pct, plan_units):
+def calculate(fact, plan, trajectory, control, start, end, plan_pct, plan_units, *, revised=False):
     qa = []
     official, preseason, notes = sales_window(fact, start, control, end)
     qa += notes
-    pace, notes = pace_metrics(fact, control, start, end)
-    qa += notes
     entry = fact["store_date"] or fact["sales_date"] or fact["warehouse_date"]
+    if revised:
+        official, first_week_note = facts_until(fact, entry, control)
+        if first_week_note:
+            qa.append(first_week_note)
+        if official is None:
+            qa.append("Накопительный FACT недоступен: нет полной последовательности продаж с даты входа.")
+        values, avg2, avg4, stable = tempo(fact, control)
+        wow_ratio = ratio(values[0], values[1])
+        pace = {
+            "current_week": values[0],
+            "previous_week": values[1],
+            "avg2": avg2,
+            "avg4": avg4,
+            "pace": stable,
+            "wow": wow_ratio - 1 if wow_ratio is not None else None,
+            "partial_week": False,
+            "pace_weeks": sum(value is not None for value in values),
+            "season_pace_weeks": sum(
+                value is not None and control - timedelta(days=6 + i * 7) >= start
+                for i, value in enumerate(values)
+            ),
+        }
+        if stable is None:
+            qa.append("Взвешенный темп требует четырёх завершённых недель с данными.")
+    else:
+        pace, notes = pace_metrics(fact, control, start, end)
+        qa += notes
     if not fact["store_date"] and not fact["sales_date"] and fact["warehouse_date"]:
         qa.append("Возраст рассчитан от поступления на склад, дата коммерческого входа неизвестна.")
     age = (control - entry).days if entry else None
     commercial_entry = fact["store_date"] or fact["sales_date"]
-    observation_start = max(start, commercial_entry) if commercial_entry else None
+    observation_start = (
+        (entry if revised else max(start, commercial_entry))
+        if entry and (revised or commercial_entry)
+        else None
+    )
     observation_days = max(0, (min(control, end) - observation_start).days + 1) if observation_start else None
     if age is not None and age < 0:
         qa.append("Дата входа позже контрольной даты.")
@@ -176,13 +206,20 @@ def calculate(fact, plan, trajectory, control, start, end, plan_pct, plan_units)
     )
     if deadline and control >= deadline and official is not None:
         forecast = official
+    forecast_unconstrained = forecast
     base = fact["base"]
+    if revised and forecast is not None and fact["stock"] is not None and fact["stock"] >= 0:
+        forecast = min(forecast, official + fact["stock"])
     valid_base = base if base is not None and base > 0 else None
     if base is None or base < 0:
         qa.append("Начальный остаток отсутствует или некорректен.")
     if base == 0 and ((official or 0) > 0 or (preseason or 0) > 0 or (fact["stock"] or 0) > 0):
         qa.append("Начальный остаток равен нулю при наличии продаж или остатка. Проценты не рассчитаны.")
-    cover = ratio(fact["stock"], pace["pace"])
+    cover = (
+        None
+        if revised and pace["pace"] == 0
+        else ratio(fact["stock"], pace["avg4"] if revised else pace["pace"])
+    )
     if pace["pace"] == 0:
         qa.append("Покрытие запасом не рассчитывается при нулевом устойчивом темпе.")
     gmroi = (
@@ -217,6 +254,14 @@ def calculate(fact, plan, trajectory, control, start, end, plan_pct, plan_units)
         "cover": cover,
         "forecast": forecast,
         "forecast_st": ratio(forecast, valid_base),
+        **(
+            {
+                "forecast_unconstrained": forecast_unconstrained,
+                "forecast_stock_cap_applied": forecast != forecast_unconstrained,
+            }
+            if revised
+            else {}
+        ),
         "age": age,
         "season_observation_start": observation_start.isoformat() if observation_start else None,
         "season_observation_days": observation_days,

@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
+import { MerchandiseInputs } from "./pages/MerchandiseInputs";
 import {
   Alert,
   App as AntApp,
@@ -17,14 +18,8 @@ import {
   Table,
   Tabs,
   Typography,
-  Upload,
 } from "antd";
 import type { UploadFile } from "antd";
-import {
-  UploadOutlined,
-  DownloadOutlined,
-  ReloadOutlined,
-} from "@ant-design/icons";
 import {
   CartesianGrid,
   Line,
@@ -41,6 +36,7 @@ import { Shell } from "./app/Shell";
 import { PageHeader } from "./app/PageHeader";
 import { Status } from "./app/Status";
 import { OperationStatusBar } from "./app/OperationStatusBar";
+import { salesText, salesValue } from "./app/salesText";
 import { VedFilePicker, VedUploadPanel } from "./app/VedUploadPanel";
 import { ModuleEmptyState, vedEmptyMessage } from "./app/ModuleEmptyState";
 import { useRoute } from "./app/routes";
@@ -71,13 +67,16 @@ function ResultTable({
   rows,
   schema,
   onSelect,
+  sales = false,
 }: {
   rows: DataRow[];
   schema: [string, string][];
   onSelect?: (r: DataRow) => void;
+  sales?: boolean;
 }) {
+  const display = sales ? salesValue : format;
   const columns = schema.map(([key, label], i) => ({
-    title: label,
+    title: sales ? salesText(label) : label,
     dataIndex: key,
     key,
     width: i === 0 ? 175 : typeof rows[0]?.[key] === "number" ? 135 : 210,
@@ -101,9 +100,9 @@ function ResultTable({
         </button>
       ) : (
         <span
-          title={format(key === "comment" ? (row.user_comment ?? v) : v, key)}
+          title={display(key === "comment" ? (row.user_comment ?? v) : v, key)}
         >
-          {format(
+          {display(
             key === "comment" ? (row.user_comment ?? v) : v,
             key === "value"
               ? row.format === "units"
@@ -193,7 +192,7 @@ function UploadRun({
   }
   const labels: Record<string, string> = {
     season: "Сезон, например ОЗ26",
-    control_date: "Контрольная дата, ГГГГ-ММ-ДД",
+    control_date: "Дата актуальности данных о продажах, ГГГГ-ММ-ДД",
     season_start: "Начало сезона, ГГГГ-ММ-ДД",
     season_end: "Конец сезона, ГГГГ-ММ-ДД",
   };
@@ -269,37 +268,13 @@ function UploadRun({
     );
   }
   return (
-    <Card className="upload-panel">
-      <div className="upload-row">
-        <div>
-          <Text strong>Актуальные данные сезона</Text>
-          <p className="muted">
-            Три файла: поартикульный план, план из ценообразования и анализ
-            продаж. Сезон и дата определяются автоматически.
-          </p>
-        </div>
-        <Upload
-          multiple
-          maxCount={3}
-          accept=".xlsx"
-          beforeUpload={() => false}
-          fileList={files}
-          onChange={(e) => setFiles(e.fileList)}
-          disabled={disabled || busy}
-        >
-          <Button icon={<UploadOutlined />}>Выбрать Excel</Button>
-        </Upload>
-        <Button
-          type="primary"
-          onClick={start}
-          loading={busy}
-          disabled={disabled || files.length !== 3}
-        >
-          Запустить анализ
-        </Button>
-      </div>
-      {clarification}
-    </Card>
+    <MerchandiseInputs
+      job={job}
+      disabled={disabled}
+      overrides={overrides}
+      clarification={clarification}
+      onCreated={onCreated}
+    />
   );
 }
 
@@ -452,7 +427,13 @@ export function Details({
         </>
       ) : (
         <>
-          <p>{row.recommendation}</p>
+          <p>{salesValue(row.recommendation)}</p>
+          {row.operational_snapshot_date && (
+            <p className="muted">
+              Остатки, цены, размеры и распределение приведены по данным на{" "}
+              {format(row.operational_snapshot_date)}.
+            </p>
+          )}
           <Title level={5}>Коммерческий результат</Title>
           <Descriptions
             bordered
@@ -467,7 +448,7 @@ export function Details({
             ].map(([key, label]) => ({
               key,
               label,
-              children: format(row[key], key),
+              children: salesValue(row[key], key),
             }))}
           />
           <Descriptions
@@ -492,7 +473,7 @@ export function Details({
             ].map(([key, label]) => ({
               key,
               label,
-              children: format(row[key], key),
+              children: salesValue(row[key], key),
             }))}
           />
           <Title level={5}>Операционная диагностика</Title>
@@ -501,7 +482,7 @@ export function Details({
               row.operational_state || "Нет отдельной оценки в старом запуске"
             }
           />
-          <p>{row.operational_signal}</p>
+          <p>{row.operational_signal && salesText(row.operational_signal)}</p>
           <Descriptions
             bordered
             column={2}
@@ -515,11 +496,15 @@ export function Details({
             ].map(([key, label]) => ({
               key,
               label,
-              children: format(row[key], key),
+              children: salesValue(row[key], key),
             }))}
           />
-          <p>{row.diagnosis?.sizes?.limitation}</p>
+          <p>
+            {row.diagnosis?.sizes?.limitation &&
+              salesText(row.diagnosis.sizes.limitation)}
+          </p>
           <ResultTable
+            sales
             rows={row.operations || []}
             schema={[
               ["step", "Порядок"],
@@ -527,7 +512,7 @@ export function Details({
               ["confirmed", "Подтверждено"],
             ]}
           />
-          <p>{row.pricing?.reason}</p>
+          <p>{row.pricing?.reason && salesText(row.pricing.reason)}</p>
           <Title level={5}>Прогноз</Title>
           <Descriptions
             bordered
@@ -540,14 +525,16 @@ export function Details({
               ["pace", "Устойчивый темп, ед./нед."],
               ["required", "Требуемый темп, ед./нед."],
               ["season_pace_weeks", "Недель темпа внутри сезона"],
-              ["cover", "Покрытие, недель"],
+              ["cover", "Запас в неделях продаж"],
             ].map(([key, label]) => ({
               key,
               label,
-              children: format(row[key], key),
+              children: salesValue(row[key], key),
             }))}
           />
-          <p>{row.cover_interpretation}</p>
+          <p>
+            {row.cover_interpretation && salesText(row.cover_interpretation)}
+          </p>
           <Title level={5}>Вторая волна</Title>
           {row.second_wave ? (
             <>
@@ -566,23 +553,28 @@ export function Details({
                 ].map(([key, label]) => ({
                   key,
                   label,
-                  children: format(row.second_wave[key], key),
+                  children: salesValue(row.second_wave[key], key),
                 }))}
               />
-              <p>{row.second_wave.comment}</p>
+              <p>
+                {row.second_wave.comment && salesText(row.second_wave.comment)}
+              </p>
             </>
           ) : (
             <p>Вторая поставка не задана.</p>
           )}
           <Title level={5}>Доказательства и качество данных</Title>
-          <p>{row.recommendation_detail}</p>
+          <p>
+            {row.recommendation_detail && salesText(row.recommendation_detail)}
+          </p>
           <details>
             <summary>Основания диагноза</summary>
             {(row.diagnosis?.evidence || []).map((item: DataRow, i: number) => (
               <div key={i}>
-                <strong>{item.diagnosis}</strong>
-                <p>{item.rule}</p>
+                <strong>{item.diagnosis && salesText(item.diagnosis)}</strong>
+                <p>{item.rule && salesText(item.rule)}</p>
                 <ResultTable
+                  sales
                   rows={item.inputs || []}
                   schema={[
                     ["label", "Показатель"],
@@ -594,11 +586,18 @@ export function Details({
                 />
               </div>
             ))}
-            <p>{(row.diagnosis?.missing_evidence || []).join(" ")}</p>
+            <p>
+              {salesText((row.diagnosis?.missing_evidence || []).join(" "))}
+            </p>
           </details>
           <Title level={5}>Экономические нормативы</Title>
-          <p>{row.norms_text || "Точные нормативы в источниках не найдены"}</p>
+          <p>
+            {salesText(
+              row.norms_text || "Точные нормативы в источниках не найдены",
+            )}
+          </p>
           <ResultTable
+            sales
             rows={row.economics || []}
             schema={[
               ["label", "Показатель"],
@@ -609,7 +608,6 @@ export function Details({
               ["comment", "Ограничение"],
             ]}
           />
-          <p>{row.cover_interpretation}</p>
           <Title level={5}>Накопительный план реализации</Title>
           {row.weekly_plan?.length ? (
             <div className="chart">
@@ -650,11 +648,11 @@ export function Details({
             </ResponsiveContainer>
           </div>
           <Title level={5}>Исторический контекст</Title>
-          <p>{row.historical_text}</p>
+          <p>{row.historical_text && salesText(row.historical_text)}</p>
           <Alert
             type="warning"
             title="Качество данных"
-            description={row.qa_text || "Ограничений не выявлено"}
+            description={salesText(row.qa_text || "Ограничений не выявлено")}
           />
         </>
       )}
@@ -664,6 +662,7 @@ export function Details({
 
 export function Summary({ result }: { result: DataRow }) {
   const s = result.summary;
+  const wb = result.wb_summary;
   return (
     <>
       <div className="kpi-grid">
@@ -710,16 +709,49 @@ export function Summary({ result }: { result: DataRow }) {
           ))}
         </Space>
         <p className="muted">
-          Период плана: {format(result.season_start)} —{" "}
-          {format(result.season_end)}. Предсезонные продажи учитываются
-          отдельно.
+          {result.fact_cutoff && (
+            <>
+              Продажи на {format(result.fact_cutoff)} - контроль за неделю по{" "}
+              {format(result.control_date)} ({result.control_week}). Неделя даты
+              выгрузки исключена.
+              <br />
+            </>
+          )}
+          Период плана: {format(result.season_start)} -{" "}
+          {format(result.season_end)}.{" "}
+          {result.control_week
+            ? "Накопительный факт учитывает подтверждённые продажи до начала сезона со дня входа артикула."
+            : "Предсезонные продажи учитываются отдельно."}
         </p>
         <p className="muted">
           План на дату доступен для {s.planned_count} из {s.count} артикулов.
           Суммы показаны по известным данным с покрытием; неизвестные значения
           не заменены нулём.
         </p>
+        {result.operational_snapshot_date && (
+          <p className="muted">
+            Остатки, цены, размеры и распределение взяты из выгрузки на{" "}
+            {format(result.operational_snapshot_date)}. Этот снимок используется
+            для оценки запаса в неделях продаж, ограничения прогноза и
+            подготовки операционных рекомендаций.
+          </p>
+        )}
       </Card>
+      {wb && (
+        <Card title="Аутлеты и маркетплейсы">
+          <Space size="large" wrap>
+            <Statistic title="Артикулов" value={format(wb.count)} />
+            <Statistic
+              title="Продажи за контрольную неделю, ед."
+              value={format(wb.current_week, "current_week")}
+            />
+            <Statistic
+              title="Сопоставимых артикулов накопительно"
+              value={format(wb.comparable?.count)}
+            />
+          </Space>
+        </Card>
+      )}
       <Card title="Расчёт по доступным данным">
         <Space wrap>
           {Object.entries(s.coverage || {}).map(([key, value]) => {
@@ -751,6 +783,7 @@ export function Summary({ result }: { result: DataRow }) {
       <Card title="Управленческая сводка">
         {result.summary_rows ? (
           <ResultTable
+            sales
             rows={result.summary_rows}
             schema={[
               ["label", "Показатель"],
@@ -766,8 +799,8 @@ export function Summary({ result }: { result: DataRow }) {
             items={Object.entries(result.display_summary).map(
               ([label, value]) => ({
                 key: label,
-                label,
-                children: format(value),
+                label: salesText(label),
+                children: salesValue(value),
               }),
             )}
           />
@@ -821,35 +854,43 @@ function ModulePage({
       clearTimeout(timer);
     };
   }, [jobId, module]);
-  const loadRows = useCallback(async () => {
+  useEffect(() => {
     if (
       job?.status !== "completed" ||
       (module === "merchandise" && tab === "summary")
-    )
+    ) {
+      setLoading(false);
       return;
+    }
+    const id = job.id;
+    let active = true;
     setLoading(true);
     setError("");
-    try {
-      setRows(
-        await allRows(
-          `/api/${module}/runs/${job.id}/${module === "tnved" ? "items" : tab}`,
-        ),
-      );
-    } catch (e) {
-      setError((e as Error).message);
-    } finally {
-      setLoading(false);
-    }
+    void (async () => {
+      try {
+        const data = await allRows(
+          `/api/${module}/runs/${id}/${module === "tnved" ? "items" : tab}`,
+        );
+        if (active) setRows(data);
+      } catch (e) {
+        if (active) setError((e as Error).message);
+      } finally {
+        if (active) setLoading(false);
+      }
+    })();
+    return () => {
+      active = false;
+    };
   }, [job, module, tab]);
-  useEffect(() => {
-    void loadRows();
-  }, [loadRows]);
   const filtered = rows.filter(
     (r) =>
       (!q ||
         Object.values(r).some(
           (v) =>
-            typeof v === "string" && v.toLowerCase().includes(q.toLowerCase()),
+            typeof v === "string" &&
+            (v.toLowerCase().includes(q.toLowerCase()) ||
+              (module === "merchandise" &&
+                salesText(v).toLowerCase().includes(q.toLowerCase()))),
         )) &&
       (!status || r.status === status),
   );
@@ -913,17 +954,6 @@ function ModulePage({
         title={definition.title}
         department={definition.department}
         description={definition.description}
-        action={
-          module === "merchandise" &&
-          job?.status === "completed" && (
-            <Button
-              icon={<DownloadOutlined />}
-              href={`/api/${module}/runs/${job.id}/export`}
-            >
-              Скачать Excel
-            </Button>
-          )
-        }
       />
       <UploadRun
         module={module}
@@ -937,7 +967,7 @@ function ModulePage({
       {module === "merchandise" && error && (
         <Alert
           type="error"
-          title={error}
+          title={salesText(error)}
           showIcon
           closable
           onClose={() => setError("")}
@@ -947,8 +977,8 @@ function ModulePage({
         <Card className="run-status">
           <Space>
             <Status value={job.status} />
-            <Text strong>{module === "merchandise" ? job.title.replace(/ · (?=\d{2}\.\d{2}\.\d{4}$)/, " - ") : job.title}</Text>
-            <Text type="secondary">{job.message}</Text>
+            <Text strong>{salesText(job.title)}</Text>
+            <Text type="secondary">{salesText(job.message)}</Text>
           </Space>
           {isRunning(job) && (
             <Progress percent={job.progress} status="active" />
@@ -959,7 +989,7 @@ function ModulePage({
         <Alert
           type="error"
           title="Обработка не завершена"
-          description={job.error?.message}
+          description={job.error?.message && salesText(job.error.message)}
           showIcon
         />
       )}
@@ -1006,12 +1036,15 @@ function ModulePage({
               {module === "merchandise" &&
                 tab === "data-quality" &&
                 job.result.quality_summary && (
-                  <details open>
-                    <summary>
-                      Группы проблем - {job.result.quality_summary.length};
-                      детализация по артикулам ниже
-                    </summary>
+                  <section
+                    className="sales-quality"
+                    aria-labelledby="sales-quality-heading"
+                  >
+                    <Title level={4} id="sales-quality-heading">
+                      Группы проблем - {job.result.quality_summary.length}
+                    </Title>
                     <ResultTable
+                      sales
                       rows={job.result.quality_summary}
                       schema={[
                         ["message", "Проблема"],
@@ -1020,7 +1053,7 @@ function ModulePage({
                         ["occurrences", "Сообщений"],
                       ]}
                     />
-                  </details>
+                  </section>
                 )}
               <Space className="table-tools" wrap>
                 <Input.Search
@@ -1043,21 +1076,14 @@ function ModulePage({
                   className="result-status-filter"
                 />
                 {module === "merchandise" && (
-                  <>
-                    <Button
-                      icon={<ReloadOutlined />}
-                      onClick={() => void loadRows()}
-                    >
-                      Обновить
-                    </Button>
-                    <Text type="secondary">Найдено: {filtered.length}</Text>
-                  </>
+                  <Text type="secondary">Найдено: {filtered.length}</Text>
                 )}
               </Space>
               <Spin spinning={loading}>
                 <ResultTable
                   rows={filtered}
                   schema={schema}
+                  sales={module === "merchandise"}
                   onSelect={
                     module === "tnved" ||
                     [
@@ -1079,7 +1105,7 @@ function ModulePage({
         </>
       )}
       {module === "merchandise" && !job && (
-        <ModuleEmptyState description="Загрузите три актуальных файла, чтобы начать анализ" />
+        <ModuleEmptyState description="Загрузите четыре актуальных файла, чтобы начать анализ" />
       )}
       <Details row={selected} onClose={() => setSelected(null)} />
     </>

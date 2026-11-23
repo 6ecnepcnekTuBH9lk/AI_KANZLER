@@ -1,7 +1,10 @@
 from collections import defaultdict
+from datetime import timedelta
+from pathlib import Path
 
 from app.core.exceptions import InputError
 from app.modules.merchandise import (
+    current,
     decisions,
     evidence,
     history,
@@ -10,20 +13,45 @@ from app.modules.merchandise import (
     norms,
     planning,
     presentation,
+    references,
     reporting,
+    workbook,
 )
 from app.shared.excel import norm
 
 
 def run(files, options, output_dir, progress, sessions=None):
     progress(5, "Определение структуры и ролей файлов")
-    roles = importers.detect_roles(files)
-    season, control, start, end, metadata_qa = importers.metadata(roles, options)
-    plans = importers.read_plans(roles["article"][1])
+    revised = bool(options.get("reference_version"))
+    roles = importers.detect_roles(files, revised)
+    user_options = {key: value for key, value in options.items() if not key.startswith("reference_")}
+    season, cutoff, start, end, metadata_qa = importers.metadata(roles, user_options, revised)
+    control = current.completed_sunday(cutoff) if revised else cutoff
+    plans = importers.read_plans(roles["article"][1], revised=revised)
+    wb_plans = importers.read_plans(roles["wb"][1], revised=True) if revised else []
+    plans += wb_plans
+    wb_articles = {plan["article"] for plan in wb_plans}
     category_plans = importers.read_plans(roles["category"][1], category=True)
-    facts = importers.read_fact(roles["fact"][1], season, {p["article"] for p in plans})
+    facts = importers.read_fact(roles["fact"][1], season, {p["article"] for p in plans}, revised)
     if not facts:
         raise InputError("В фактических продажах не найдены артикулы текущей коллекции.")
+    if revised:
+        root = Path(options["reference_root"])
+        manifest = references.get_version(root, options["reference_version"])
+        folder = references.folder_for(root, manifest["version"])
+        template = folder / references.filename("report")
+        profiles = current.load_profiles(template, start)
+        historical_index = history._read_index(folder)
+        control_monday = control - timedelta(days=6)
+        if not any(d == control_monday for _, d in importers.weekly_columns(roles["fact"][1])):
+            metadata_qa.append(
+                (
+                    f"В FACT отсутствует колонка завершённой недели W{control.isocalendar().week:02d}.",
+                    "Ошибка",
+                )
+            )
+    else:
+        historical_index = history.historical_index()
     plan_duplicates = importers.duplicate_keys(plans, lambda p: p["article"])
     code_duplicates = importers.duplicate_keys(plans, lambda p: p["code"])
     fact_duplicates = importers.duplicate_keys(facts, lambda f: f["article"])
@@ -55,9 +83,25 @@ def run(files, options, output_dir, progress, sessions=None):
             continue
         processed.add(article)
         notes = []
+        critical_issues = []
         critical = False
         p = by_article.get(article)
-        cp = by_code.get(f["code"])
+        is_wb = revised and (article.upper().endswith("WB") or article in wb_articles)
+        if is_wb and article not in wb_articles:
+            p = None
+        cp = by_code.get(f["code"]) if not revised else None
+        if revised:
+            if p and not is_wb:
+                if f["code"] and p["code"] and f["code"] != p["code"]:
+                    notes.append("Код FACT отличается от ARTICLE PLAN; использован FACT.")
+                if not f["code"]:
+                    f["code"] = p["code"]
+            entry = f["store_date"] or f["sales_date"] or f["warehouse_date"]
+            if p:
+                p = {**p, "entry": entry}
+                p["deadline"] = metrics.deadline_for(p, entry, end)
+            f["weekly"] = {week: value for week, value in f["weekly"].items() if week <= control_monday}
+            f["daily"] = {day: value for day, value in f["daily"].items() if day <= control}
         if p and cp and p["article"] != cp["article"]:
             notes.append("Артикул и код дают противоречивое соответствие поартикульному плану.")
             critical = True
@@ -66,7 +110,7 @@ def run(files, options, output_dir, progress, sessions=None):
             p = cp
             notes.append("Поартикульный план сопоставлен по коду; обозначение артикула отличается.")
         if article in plan_duplicates or article in fact_duplicates or f["code"] in code_duplicates:
-            notes.append(
+            critical_issues.append(
                 "Повторяющийся артикул или конфликтующий код: строки не объединены автоматически, расчёт заблокирован."
             )
             critical = True
@@ -75,23 +119,60 @@ def run(files, options, output_dir, progress, sessions=None):
             f["base"] = None
         for key in ("base", "stock", "sizes", "avg_sizes", "stores", "effective_stores", "price"):
             if f.get(key) is not None and f[key] < 0:
-                notes.append(
+                issue = (
                     "Обнаружено отрицательное значение показателя «"
                     + importers.ALIASES[key][0]
                     + "». Требуется сверка источника."
                 )
                 f[key] = None
-                critical = True
+                if key == "base" or not revised:
+                    critical_issues.append(issue)
+                    critical = True
+                else:
+                    notes.append(issue)
+                    if key in ("sizes", "avg_sizes") and f["provenance"]["size_availability"]["raw"] is None:
+                        f["size_availability"] = None
+        notes.extend(critical_issues)
         cat_matches = categories.get((norm(f["kind"]), norm(f["assortment"])), [])
         cat = cat_matches[0] if len(cat_matches) == 1 else None
         if cat is None:
             notes.append(
                 "Не найден однозначный точный категорийный норматив по виду номенклатуры и виду ассортимента."
             )
-        trajectory, plan_notes = planning.build_plan(p, cat, f["base"], start, end)
+        if revised:
+            trajectory, plan_notes = current.make_plan(p, cat, f, start, end, profiles[is_wb], is_wb)
+            pct = sum(v for day, v in trajectory["daily"].items() if day <= control) if trajectory else None
+            units = pct * f["base"] if pct is not None else None
+        else:
+            trajectory, plan_notes = planning.build_plan(p, cat, f["base"], start, end)
+            pct, units = planning.plan_at(trajectory, f["base"], control, start, end)
         notes += plan_notes
-        pct, units = planning.plan_at(trajectory, f["base"], control, start, end)
-        m, metric_notes = metrics.calculate(f, p, trajectory, control, start, end, pct, units)
+        m, metric_notes = metrics.calculate(
+            f, p, trajectory, control, start, end, pct, units, revised=revised
+        )
+        if revised:
+            week_units = (
+                sum(v for day, v in trajectory["daily"].items() if control_monday <= day <= control)
+                * f["base"]
+                if trajectory
+                else None
+            )
+            st_week = metrics.ratio(m["current_week"], m["base"])
+            m.update(
+                plan_week=week_units,
+                st_week=st_week,
+                tempo_signal="Нет базы"
+                if st_week is None
+                else "Сильный кандидат"
+                if st_week >= 0.06
+                else "Кандидат"
+                if st_week >= 0.05
+                else "",
+                channel="WB" if is_wb else "regular",
+                trajectory_source=trajectory["source"] if trajectory else None,
+                original_plan=trajectory["original_units"] if trajectory else None,
+                gate_plan_st=trajectory["gate_plan_st"] if trajectory else None,
+            )
         notes += metric_notes
         m["norms"] = norms.resolve(p, cat, control.month)
         m["strategy"] = norms.strategy(f, p)
@@ -128,6 +209,9 @@ def run(files, options, output_dir, progress, sessions=None):
                 "season_plan",
             ):
                 m[key] = None
+            if revised:
+                m["forecast_unconstrained"] = None
+                m["forecast_stock_cap_applied"] = False
             trajectory = None
         for key, label in [
             ("stock", "текущий остаток"),
@@ -162,19 +246,53 @@ def run(files, options, output_dir, progress, sessions=None):
                 + ", ".join(unknown)
                 + ". Ценовое действие ограничено."
             )
-        second = decisions.second_wave(f, m, p, control, end)
+        second = decisions.second_wave(f, m, p, control, end, revised=revised) if not is_wb else None
         if second:
             second["user_comment"] = (
                 "Подтверждённый расчёт по данным партии."
                 if second["first_sales"] is not None
                 else "Нет подтверждённого факта по партии; прогноз показан только как условный сценарий."
+                if not revised or second["scenario_forecast"] is not None
+                else "Нет подтверждённого факта по партии."
             )
             sections["second-wave"].append(second)
             if second["first_sales"] is None:
                 notes.append(second["comment"])
-        s = decisions.status(m, operations, second, control, start, p, critical)
+        s = (
+            current.status(m, operations, p, critical)
+            if revised
+            else decisions.status(m, operations, second, control, start, p, critical)
+        )
         m.update(decisions.operational_summary(f, operations, p, second))
         m["status_reason"] = decisions.status_reason(m, p, s, critical)
+        if revised:
+            m["operational_snapshot_date"] = cutoff.isoformat()
+            m["status_blockers"] = (
+                current.blocking_reasons(m, p, trajectory, plan_notes, f, control, critical_issues)
+                if s == "НЕДОСТАТОЧНО ДАННЫХ"
+                else []
+            )
+            if m["status_blockers"]:
+                m["status_reason"] = m["status_blockers"][0]
+        if (
+            revised
+            and m["st"] is not None
+            and m["season_plan"] is not None
+            and m["season_fact"] >= m["season_plan"]
+        ):
+            m["status_reason"] = "Цель сезона выполнена."
+        elif (
+            revised
+            and s == "РИСК"
+            and m["forecast_st"] is not None
+            and m["target"] is not None
+            and m["forecast_st"] < m["target"]
+        ):
+            m["status_reason"] = (
+                f"Прогноз ниже Target ST на {(m['target'] - m['forecast_st']) * 100:.1f} п.п."
+            )
+        if revised and m["forecast_stock_cap_applied"]:
+            m["status_reason"] += f" Прогноз ограничен остатком из снимка FACT на {cutoff:%d.%m.%Y}."
         causes = decisions.diagnose(f, m, p, operations, second, s)
         notes += causes["missing_evidence"]
         price = decisions.pricing(f, m, p, s, operations, second, control)
@@ -196,7 +314,7 @@ def run(files, options, output_dir, progress, sessions=None):
             )
             + ". Наценка, маржа, доходность и оборачиваемость требуют сверки периода и состава товаров."
         )
-        historical = history.context(f, control)
+        historical = history.context(f, historical_index)
         if not historical["weekly_shares"]:
             notes.append(historical["text"])
         for note in dict.fromkeys(notes):
@@ -322,8 +440,9 @@ def run(files, options, output_dir, progress, sessions=None):
     grouped = defaultdict(list)
     qa[:] = presentation.deduplicate_quality(qa)
     sections["methodology"] = presentation.methodology(start, end)
-    for a in sections["articles"]:
-        grouped[(a["category"], a["assortment"])].append(a)
+    regular = [a for a in sections["articles"] if not revised or a["channel"] == "regular"]
+    for a in regular:
+        grouped[(a["category"], "" if revised else a["assortment"])].append(a)
     for (category, assortment), rows in grouped.items():
         c = aggregate(rows)
         c.update(
@@ -332,8 +451,8 @@ def run(files, options, output_dir, progress, sessions=None):
             conclusion="План и факт агрегированы из рассчитанных артикулов. Неполные показатели не подменяются нулём.",
         )
         sections["categories"].append(c)
-    summary = aggregate(sections["articles"])
-    counts = {s: sum(a["status"] == s for a in sections["articles"]) for s in decisions.STATUSES}
+    summary = aggregate(regular)
+    counts = {s: sum(a["status"] == s for a in regular) for s in decisions.STATUSES}
     display = {
         "Сезон": season,
         "Контрольная дата анализа": control.strftime("%d.%m.%Y"),
@@ -399,10 +518,57 @@ def run(files, options, output_dir, progress, sessions=None):
         "sources": {role: f.original_name for role, (f, t) in roles.items()},
     }
     output_dir.mkdir(parents=True, exist_ok=True)
-    output_name = f"KANZLER_Контроль_ассортимента_{control.isoformat()}.xlsx"
+    if revised:
+        week = f"W{control.isocalendar().week:02d}"
+        sections["methodology"] = [
+            {"topic": "Контроль", "rule": f"{week}; факт по {control:%d.%m.%Y} включительно."},
+            {
+                "topic": "План",
+                "rule": "База FACT × Target ST. Утверждённый профиль распределяется по активным дням.",
+            },
+            {
+                "topic": "Факт",
+                "rule": "Полные недели со дня входа, включая предсезон. Пропуски отражены в проверке данных.",
+            },
+            {
+                "topic": "Вторая волна и WB",
+                "rule": "Вторая волна учитывает порог min(70%, Target ST); WB считается отдельным контуром.",
+            },
+            {
+                "topic": "Статус",
+                "rule": "Учитываются PLAN, Target ST, прогноз и достоверность темпа. Недельный ST сам по себе статус не меняет.",
+            },
+            {
+                "topic": "Снимок остатков и цены",
+                "rule": f"Остаток, цена, размеры и распределение отражают FACT на {cutoff:%d.%m.%Y}. "
+                "Этот снимок используется для Stock Cover, ограничения прогноза и операционных решений.",
+            },
+        ]
+        result["schemas"] = {
+            **reporting.SCHEMAS,
+            "articles": [
+                *reporting.SCHEMAS["articles"][:2],
+                ("channel", "Канал"),
+                *reporting.SCHEMAS["articles"][2:],
+            ],
+        }
+        result.update(
+            fact_cutoff=cutoff.isoformat(),
+            operational_snapshot_date=cutoff.isoformat(),
+            control_week=week,
+            reference_set=manifest,
+            input_sha256={role: f.sha256 for role, (f, _) in roles.items()},
+            wb_summary=aggregate([row for row in sections["articles"] if row["channel"] == "WB"]),
+        )
+        output_name = f"KANZLER_{week}_{cutoff:%d.%m.%Y}_ИСПРАВЛЕНО_PLAN_ИЗ_МЕСЯЦЕВ.xlsx"
+    else:
+        output_name = f"KANZLER_Контроль_ассортимента_{control.isoformat()}.xlsx"
     path = output_dir / output_name
     progress(92, "Формирование и проверка Excel")
-    reporting.export(result, sections, path)
+    if revised:
+        workbook.export(template, result, sections, path)
+    else:
+        reporting.export(result, sections, path)
     return result, sections, path, output_name, weekly_rows
 
 

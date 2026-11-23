@@ -1,11 +1,16 @@
 import json
+import os
 from datetime import date
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Annotated
 
 from app.core.exceptions import InputError
+from app.modules.merchandise import history, references
 from app.shared.api import export_response, job_payload, require_job, rows_response
 from fastapi import APIRouter, File, Form, HTTPException, Query, Request, UploadFile
 from pydantic import BaseModel, ConfigDict, ValidationError
+from starlette.concurrency import run_in_threadpool
 
 
 class RunOptions(BaseModel):
@@ -19,18 +24,76 @@ class RunOptions(BaseModel):
 router = APIRouter(prefix="/api/merchandise", tags=["Коммерческая аналитика"])
 
 
+def reference_root(request):
+    return request.app.state.settings.data_dir / "reference" / "merchandise"
+
+
+def active_reference(request):
+    return references.active(
+        reference_root(request), history.resource_directory() if os.getenv(history.DIRECTORY_ENV) else None
+    )
+
+
+@router.get("/references")
+def get_references(request: Request):
+    try:
+        return active_reference(request)
+    except InputError as exc:
+        return {"version": None, "files": {}, "error": exc.message}
+
+
+def capture_reference(file, path):
+    size = 0
+    with path.open("wb") as dst:
+        while chunk := file.file.read(1024**2):
+            size += len(chunk)
+            if size > references.LIMIT:
+                raise InputError("Справочный файл превышает 80 МБ.")
+            dst.write(chunk)
+
+
+@router.post("/references")
+def upload_references(request: Request, file: Annotated[UploadFile, File()]):
+    if Path(file.filename or "").suffix.lower() != ".zip":
+        raise InputError("Загрузите ZIP с пятью справочниками.")
+    root = reference_root(request)
+    root.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(dir=root) as directory:
+        path = Path(directory) / "bundle.zip"
+        capture_reference(file, path)
+        return references.bundle(root, path)
+
+
+@router.put("/references/{role}")
+def replace_reference(request: Request, role: str, file: Annotated[UploadFile, File()]):
+    name = Path((file.filename or "").replace("\\", "/")).name
+    if role not in references.EXT or Path(name).suffix.lower() != references.EXT[role]:
+        raise InputError("Тип файла не соответствует выбранной роли справочника.")
+    root = reference_root(request)
+    root.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(dir=root) as directory:
+        path = Path(directory) / ("replacement" + references.EXT[role])
+        capture_reference(file, path)
+        return references.publish(root, {name: path}, replacement=role)
+
+
 @router.post("/runs", status_code=202)
 async def create(
     request: Request, files: Annotated[list[UploadFile], File()], options: Annotated[str, Form()] = "{}"
 ):
-    if len(files) != 3:
+    if len(files) != 4:
         raise InputError(
-            "Загрузите три актуальных Excel: поартикульный план, категорийный план и анализ продаж."
+            "Загрузите четыре актуальных Excel: FACT, поартикульный план, план WB и категорийный план."
         )
     try:
         settings = RunOptions.model_validate(json.loads(options)).model_dump(mode="json", exclude_none=True)
     except (ValueError, ValidationError) as exc:
         raise InputError("Некорректные уточнения сезона или контрольной даты.") from exc
+    active = await run_in_threadpool(active_reference, request)
+    if not active["version"] or set(active["files"]) != set(references.EXT):
+        raise InputError("Сначала сохраните комплект из пяти справочников для анализа продаж.")
+    settings["reference_root"] = str(reference_root(request))
+    settings["reference_version"] = active["version"]
     ids = [await request.app.state.files.upload(f, "merchandise") for f in files]
     return {"id": request.app.state.jobs.submit("merchandise", ids, settings)}
 

@@ -1,21 +1,45 @@
+import os
 from datetime import date, datetime
 from functools import lru_cache
+from pathlib import Path
 
 from app.core.config import RESOURCES
+from app.core.exceptions import InputError
 from app.shared.excel import norm, number, read_tables
 from openpyxl import load_workbook
 
-ROOT = RESOURCES / "kanzler-merchandise-performance-controller"
+DEFAULT_DIRECTORY = RESOURCES / "kanzler-merchandise-performance-controller"
+DIRECTORY_ENV = "KANZLER_MERCHANDISE_RESOURCES_DIR"
+WEEKLY_FILES = {
+    "categories": "ОЗ25 продажи по неделям (по группам-видам).xlsx",
+    "articles": "ОЗ25 продажи по неделям (по-артикульно).xlsx",
+}
+FINAL_FILE = "Анализ продаж ОЗ 25 на  02.03.2026.xlsx"
+REQUIRED_FILES = (*WEEKLY_FILES.values(), FINAL_FILE)
+
+
+def resource_directory():
+    configured = os.getenv(DIRECTORY_ENV)
+    return Path(configured).expanduser().resolve() if configured else DEFAULT_DIRECTORY
+
+
+def historical_index():
+    directory = resource_directory()
+    missing = [name for name in REQUIRED_FILES if not (directory / name).is_file()]
+    if missing:
+        raise InputError(
+            f"Для анализа продаж отсутствуют исторические книги: {', '.join(missing)}. "
+            f"Подключите корпоративные ресурсы через {DIRECTORY_ENV} (см. README).",
+            {"missing_resources": missing},
+        )
+    return _read_index(directory)
 
 
 @lru_cache(maxsize=1)
-def historical_index():
+def _read_index(directory):
     result = {"categories": {}, "articles": {}, "final": {}}
-    for name, key in [
-        ("ОЗ25 продажи по неделям (по группам-видам).xlsx", "categories"),
-        ("ОЗ25 продажи по неделям (по-артикульно).xlsx", "articles"),
-    ]:
-        wb = load_workbook(ROOT / name, read_only=True, data_only=True)
+    for key, name in WEEKLY_FILES.items():
+        wb = load_workbook(directory / name, read_only=True, data_only=True)
         ws = wb.active
         rows = ws.iter_rows(values_only=True)
         headers = next(rows)
@@ -35,7 +59,7 @@ def historical_index():
                 "weekly_shares": {d: q / total if total else None for d, q in weekly.items()},
             }
         wb.close()
-    tables = read_tables(ROOT / "Анализ продаж ОЗ 25 на  02.03.2026.xlsx")
+    tables = read_tables(directory / FINAL_FILE)
     for table in tables:
         if table.col("Артикул") is None:
             continue
@@ -54,8 +78,7 @@ def historical_index():
     return result
 
 
-def context(fact, control):
-    index = historical_index()
+def context(fact, index):
     key = (norm(fact["kind"]), norm(fact["assortment"]))
     cat = index["categories"].get(key)
     if not cat:

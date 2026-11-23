@@ -1,16 +1,22 @@
+from concurrent.futures import ThreadPoolExecutor
 from copy import copy, deepcopy
+from threading import Barrier
 from types import SimpleNamespace
 from zipfile import ZipFile
 
 import httpx
 import pytest
+from app.core.config import Settings
+from app.core.database import Base, make_database
 from app.core.exceptions import SourceUnavailable
 from app.modules.tnved.alta import AltaClient
 from app.modules.tnved.classifier import CandidateValidator, ClassificationEngine, valid_code
 from app.modules.tnved.features import extract_features
 from app.modules.tnved.service import run
+from app.shared.models import TnvedCache
 from openpyxl import Workbook, load_workbook
 from openpyxl.styles import Font, PatternFill
+from sqlalchemy import select
 
 
 def shirt(**kwargs):
@@ -110,6 +116,29 @@ def test_multiple_candidates_no_guess_and_grouping():
     assert result["code"] is None and result["comment"]
     engine.finder = SimpleNamespace(find=lambda f: pytest.fail("Same signature must use memo"))
     assert engine.classify(extract_features(shirt(Цвет="red"))) == result
+
+
+def test_concurrent_classification_can_save_the_same_audit_signature(tmp_path):
+    settings = Settings(tmp_path, f"sqlite:///{(tmp_path / 'database/cache.db').as_posix()}")
+    database, sessions = make_database(settings)
+    Base.metadata.create_all(database)
+    features = extract_features(shirt())
+    ready = Barrier(10, timeout=10)
+
+    def classify(_):
+        engine = ClassificationEngine(SimpleNamespace(verify=lambda code: evidence(code)), sessions)
+        engine.finder = SimpleNamespace(find=lambda _features: ["6105100000"])
+        ready.wait()
+        return engine.classify(features)["code"]
+
+    try:
+        with ThreadPoolExecutor(max_workers=10) as pool:
+            assert list(pool.map(classify, range(10))) == ["6105100000"] * 10
+        with sessions() as db:
+            saved = db.scalars(select(TnvedCache)).one()
+            assert saved.signature == features.signature and saved.code == "6105100000"
+    finally:
+        database.dispose()
 
 
 def test_unavailable_alta_not_guessed():

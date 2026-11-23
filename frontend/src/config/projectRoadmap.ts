@@ -1,4 +1,5 @@
 import type { Department, ModuleId } from "./modules";
+import { modules } from "./modules";
 
 export const projectStatuses = ["Работает", "Планируется"] as const;
 export const projectPriorities = [
@@ -25,7 +26,10 @@ function group(department: Department, entries: Entry[]) {
       department,
       name,
       sourceDescription: description,
-      description: plannedDescriptions[id] ?? description,
+      description:
+        modules.find((module) => module.id === moduleId)?.description ??
+        plannedDescriptions[id] ??
+        description,
       projectType,
       priority,
       moduleId,

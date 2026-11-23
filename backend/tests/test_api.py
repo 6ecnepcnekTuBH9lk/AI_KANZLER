@@ -2,45 +2,105 @@ import time
 from datetime import date
 from pathlib import Path
 from threading import Event
+from zipfile import ZipFile
 
 from app.core.config import Settings
 from app.main import create_app
+from app.modules.merchandise import references
 from app.shared.models import FileRecord, Job, RunRow, Setting, WeeklyValue
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
 
-def test_clean_database_upload_background_history_and_download(tmp_path, commercial_files):
+def test_merchandise_references_uploaded_individually_and_preserved(tmp_path, updated_merchandise_files):
+    commercial, wb, archive = updated_merchandise_files
     data = tmp_path / "data"
     settings = Settings(data, f"sqlite:///{(data / 'database/test.db').as_posix()}")
-    with TestClient(create_app(settings)) as client:
+    endpoint = "/api/merchandise/references"
+    with ZipFile(archive) as bundled:
+        with TestClient(create_app(settings)) as client:
+            assert client.get(endpoint).json() == {"version": None, "files": {}}
+            first = client.put(
+                f"{endpoint}/report", files={"file": ("report.xlsx", bundled.read("report.xlsx"))}
+            )
+            assert first.status_code == 200
+            partial = first.json()
+            assert set(partial["files"]) == {"report"}
+            blocked = client.post(
+                "/api/merchandise/runs",
+                files=[("files", (f.original_name, f.path.read_bytes())) for f in commercial]
+                + [("files", (wb.name, wb.read_bytes()))],
+            )
+            assert blocked.status_code == 422
+            assert "пяти справочников" in blocked.json()["message"]
+        with TestClient(create_app(settings)) as client:
+            assert client.get(endpoint).json() == partial
+            for role in references.EXT:
+                if role == "report":
+                    continue
+                name = references.filename(role)
+                saved = client.put(f"{endpoint}/{role}", files={"file": (name, bundled.read(name))})
+                assert saved.status_code == 200, saved.json()
+            complete = saved.json()
+            assert set(complete["files"]) == set(references.EXT)
+            assert complete["files"]["report"] == partial["files"]["report"]
+            assert client.get(endpoint).json() == complete
+            root = data / "reference" / "merchandise"
+            assert references.get_version(root, complete["version"]) == complete
+
+
+def test_clean_database_upload_background_history_and_download(tmp_path, updated_merchandise_files):
+    commercial_files, wb, archive = updated_merchandise_files
+    data = tmp_path / "data"
+    settings = Settings(data, f"sqlite:///{(data / 'database/test.db').as_posix()}", workers=1)
+    app = create_app(settings)
+    with TestClient(app) as client:
         assert client.get("/api/health").status_code == 200
         assert client.get("/api/history").json()["total"] == 0
         assert (
             client.post("/api/tnved/runs", files={"file": ("broken.xlsx", b"not a zip")}).status_code == 422
         )
-        response = client.post(
-            "/api/merchandise/runs",
-            files=[
-                (
-                    "files",
-                    (
-                        f.original_name,
-                        Path(f.path).read_bytes(),
-                        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                    ),
-                )
-                for f in commercial_files
-            ],
+        uploaded = client.post(
+            "/api/merchandise/references", files={"file": (archive.name, archive.read_bytes())}
         )
-        assert response.status_code == 202
-        identifier = response.json()["id"]
+        assert uploaded.status_code == 200, uploaded.json()
+        active_revision = uploaded.json()["version"]
+        started, release = Event(), Event()
+
+        def hold_worker():
+            started.set()
+            assert release.wait(15)
+
+        blocker = app.state.jobs.pool.submit(hold_worker)
+        try:
+            assert started.wait(5)
+            response = client.post(
+                "/api/merchandise/runs",
+                files=[("files", (f.original_name, f.path.read_bytes())) for f in commercial_files]
+                + [("files", (wb.name, wb.read_bytes()))],
+            )
+            assert response.status_code == 202
+            identifier = response.json()["id"]
+            assert client.get(f"/api/jobs/{identifier}").json()["status"] == "queued"
+            report = tmp_path / "history/report.xlsx"
+            replacement = client.put(
+                "/api/merchandise/references/report", files={"file": ("updated.xlsx", report.read_bytes())}
+            )
+            assert replacement.status_code == 200, replacement.json()
+            next_revision = replacement.json()["version"]
+            assert next_revision != active_revision
+        finally:
+            release.set()
+            blocker.result(timeout=5)
         for _ in range(150):
             job = client.get(f"/api/jobs/{identifier}").json()
             if job["status"] in ("completed", "failed"):
                 break
             time.sleep(0.1)
         assert job["status"] == "completed", job
+        assert job["result"]["reference_set"]["version"] == active_revision
+        assert job["result"]["fact_cutoff"] == "2026-10-04"
+        assert job["result"]["control_date"] == "2026-09-27"
         assert job["progress"] == 100
         assert job["created_at"].endswith("+00:00")
         assert client.get("/api/history").json()["total"] == 1
@@ -50,6 +110,7 @@ def test_clean_database_upload_background_history_and_download(tmp_path, commerc
         assert client.get(f"/api/tnved/runs/{identifier}").status_code == 404
     # Results survive process/app restart, and the same migration runs idempotently.
     with TestClient(create_app(settings)) as client:
+        assert client.get("/api/merchandise/references").json()["version"] == next_revision
         assert client.get("/api/history").json()["items"][0]["id"] == identifier
         assert client.get(f"/api/merchandise/runs/{identifier}/articles/6A-TEST").json()["base"] == 1000
 

@@ -359,7 +359,7 @@ export function ShipmentDocumentsPage({
         job={current}
         error={error}
         loading={Boolean(jobId && !current)}
-        submitting={busy && !review}
+        submitting={busy}
         startedAt={summary?.started_at}
       />
       {!jobId && !busy && !error && (
