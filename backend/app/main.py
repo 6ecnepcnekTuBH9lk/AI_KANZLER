@@ -14,6 +14,9 @@ from app.core.config import ROOT, Settings
 from app.core.database import make_database
 from app.core.exceptions import BusinessError
 from app.core.jobs import JobExecutor
+from app.integrations.onec.config import OneCSettings
+from app.integrations.onec.router import router as onec_router
+from app.integrations.onec.service import OneCService
 from app.modules.certificates.router import router as certificates_router
 from app.modules.certificates.service import run as certificates_run
 from app.modules.merchandise.router import router as merchandise_router
@@ -61,12 +64,16 @@ def create_app(settings=None, services=None):
         app.state.settings, app.state.sessions = settings, sessions
         app.state.files = FileService(settings, sessions)
         app.state.jobs = JobExecutor(settings, sessions, runners)
+        app.state.onec = OneCService(OneCSettings.from_env())
         app.state.jobs.recover()
-        yield
-        app.state.jobs.close()
-        engine.dispose()
-        logging.getLogger().removeHandler(handler)
-        handler.close()
+        try:
+            yield
+        finally:
+            app.state.jobs.close()
+            app.state.onec.close()
+            engine.dispose()
+            logging.getLogger().removeHandler(handler)
+            handler.close()
 
     app = FastAPI(title="KANZLER Business Platform", version="0.1.0", lifespan=lifespan)
     app.add_middleware(
@@ -123,6 +130,7 @@ def create_app(settings=None, services=None):
         }
 
     app.include_router(shared_router)
+    app.include_router(onec_router)
     app.include_router(tnved_router)
     app.include_router(merchandise_router)
     app.include_router(certificates_router)

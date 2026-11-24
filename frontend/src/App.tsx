@@ -48,6 +48,7 @@ import { ShipmentDocumentsPage } from "./pages/ShipmentDocumentsPage";
 import { OrderInvoicePage } from "./pages/OrderInvoicePage";
 import { HistoryPage } from "./pages/HistoryPage";
 import { ProjectsPage } from "./pages/ProjectsPage";
+import { OneCConnection } from "./pages/OneCConnection";
 
 const { Title, Text } = Typography;
 const tabs = [
@@ -1148,6 +1149,7 @@ function SettingsPage() {
           <Spin />
         )}
       </Card>
+      <OneCConnection />
     </>
   );
 }

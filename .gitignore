@@ -93,3 +93,12 @@ Thumbs.db
 *.bak
 *.backup
 *.old
+
+# Local 1C bridge files
+rsvdata-bridge.exe
+RSVData.cfe
+claude_desktop_config.json
+Trade_2019.json
+Trade_2019_Ai.json
+bridge.json
+*.bridge.json

@@ -145,24 +145,32 @@ it("показывает статичные группы качества и и�
 
 it("показывает в настройках четыре параметра из API", async () => {
   window.history.replaceState(null, "", "/#/settings");
-  const fetcher = vi.spyOn(globalThis, "fetch").mockResolvedValue(
-    new Response(
-      JSON.stringify({
-        version: "qa-1.3",
-        storage: "Тестовое хранилище",
-        max_upload_mb: 123,
-        workers: 7,
-        alta_source: "https://www.alta.ru/",
-        resources: ["Ресурс для теста"],
-      }),
-    ),
+  const fetcher = vi.spyOn(globalThis, "fetch").mockImplementation(
+    async (url) =>
+      new Response(
+        JSON.stringify(
+          url === "/api/settings"
+            ? {
+                version: "qa-1.3",
+                storage: "Тестовое хранилище",
+                max_upload_mb: 123,
+                workers: 7,
+                alta_source: "https://www.alta.ru/",
+                resources: ["Ресурс для теста"],
+              }
+            : { status: "not_configured", method: "MCP:RSV Data" },
+        ),
+      ),
   );
   const { container } = render(<App />);
   expect(await screen.findByText("qa-1.3")).toBeVisible();
   expect(fetcher).toHaveBeenCalledWith("/api/settings", undefined);
   expect(
     Array.from(
-      container.querySelectorAll(".ant-descriptions-item-label"),
+      screen
+        .getByText("Параметры локальной платформы")
+        .closest(".ant-card")!
+        .querySelectorAll(".ant-descriptions-item-label"),
       (label) => label.textContent,
     ),
   ).toEqual([
@@ -175,7 +183,47 @@ it("показывает в настройках четыре параметра
   expect(screen.getByText("123 МБ")).toBeVisible();
   expect(screen.getByText("7")).toBeVisible();
   expect(screen.queryByText("Правила обработки")).not.toBeInTheDocument();
-  expect(container.querySelectorAll("main .ant-card")).toHaveLength(1);
+  expect(await screen.findByText("Не настроено")).toBeVisible();
+  expect(container.querySelectorAll("main .ant-card")).toHaveLength(2);
+});
+
+it("проверяет подключение к 1С и показывает результат диагностики", async () => {
+  window.history.replaceState(null, "", "/#/settings");
+  const timestamp = "2026-11-19T10:00:00Z";
+  const fetcher = vi
+    .spyOn(globalThis, "fetch")
+    .mockImplementation(async (url) => {
+      if (url === "/api/settings") {
+        return Response.json({
+          version: "test",
+          storage: "SQLite",
+          max_upload_mb: 100,
+          workers: 10,
+        });
+      }
+      const connected = url === "/api/integrations/1c/check";
+      return Response.json({
+        status: connected ? "connected" : "not_checked",
+        database: "Trade_2019",
+        method: "MCP:RSV Data",
+        last_successful_check: connected ? timestamp : null,
+        error: null,
+      });
+    });
+  const { container } = render(<App />);
+  expect(await screen.findByText("Не проверено")).toBeVisible();
+  fireEvent.click(
+    screen.getByRole("button", { name: "Проверить подключение" }),
+  );
+  expect(await screen.findByText("Подключено")).toBeVisible();
+  expect(screen.getByText("Trade_2019")).toBeVisible();
+  expect(container.querySelector("time")).toHaveAttribute(
+    "datetime",
+    timestamp,
+  );
+  expect(fetcher).toHaveBeenCalledWith("/api/integrations/1c/check", {
+    method: "POST",
+  });
 });
 
 it.each([{ limit: 6 }, { limit: undefined }])(

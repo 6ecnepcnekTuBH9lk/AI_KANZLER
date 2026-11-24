@@ -2,7 +2,7 @@
 name = "kanzler-business-platform"
 version = "0.1.0"
 requires-python = ">=3.12"
-dependencies = ["fastapi", "sqlalchemy>=2,<3", "alembic", "pydantic>=2,<3", "httpx", "beautifulsoup4", "lxml", "openpyxl", "python-multipart", "uvicorn"]
+dependencies = ["fastapi", "sqlalchemy>=2,<3", "alembic", "pydantic>=2,<3", "httpx", "beautifulsoup4", "lxml", "openpyxl", "python-multipart", "uvicorn", "mcp>=1.30,<2", "jsonschema>=4.26,<5", "referencing>=0.37,<1", "anyio>=4.10,<5"]
 
 [tool.pytest.ini_options]
 pythonpath = ["backend"]

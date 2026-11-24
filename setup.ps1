@@ -9,8 +9,12 @@ if (-not (Test-Path -LiteralPath $venvPython)) {
     if (-not $Python) {
         $Python = 'python'
         if (Get-Command py.exe -ErrorAction SilentlyContinue) {
-            & py.exe -3.12 -c $pythonVersion 2>$null
-            if ($LASTEXITCODE -eq 0) {
+            $launcherExitCode = & {
+                $ErrorActionPreference = 'SilentlyContinue'
+                & py.exe -3.12 -c $pythonVersion *> $null
+                $LASTEXITCODE
+            }
+            if ($launcherExitCode -eq 0) {
                 $Python = 'py.exe'
                 $launcherArgs = @('-3.12')
             }
@@ -27,7 +31,7 @@ if (-not (Get-Command node.exe -ErrorAction SilentlyContinue) -or
     -not (Get-Command npm.cmd -ErrorAction SilentlyContinue)) {
     throw 'Установите Node.js с npm и добавьте их в PATH.'
 }
-& node.exe -e 'const [major, minor] = process.versions.node.split(".").map(Number); process.exit(major >= 24 || (major === 22 && minor >= 13) ? 0 : 1);'
+& node.exe -e "const [major, minor] = process.versions.node.split('.').map(Number); process.exit(major >= 24 || (major === 22 && minor >= 13) ? 0 : 1);"
 if ($LASTEXITCODE -ne 0) { throw 'Требуется Node.js 22.13+ (ветка 22) или 24+.' }
 
 & $venvPython -m pip install -r requirements.lock.txt
