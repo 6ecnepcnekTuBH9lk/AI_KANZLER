@@ -102,3 +102,13 @@ Trade_2019.json
 Trade_2019_Ai.json
 bridge.json
 *.bridge.json
+
+# Private skills, source material and local exchange
+/backend/app/resources/kanzler-merchandise-performance-controller/
+/backend/app/resources/tnved-code-filler/
+/onec-exchange.local.json
+*.skill
+/data/exchange/
+GMROI_Поставки_Партии/
+Весна-Лето *.json
+Осень-Зима *.json

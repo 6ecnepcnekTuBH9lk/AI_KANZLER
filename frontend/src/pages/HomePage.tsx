@@ -1,9 +1,10 @@
 import { ArrowRightOutlined, FolderOpenOutlined } from "@ant-design/icons";
 import { Button, Card } from "antd";
 import { PageHeader } from "../app/PageHeader";
+import { OpenModuleButton } from "../app/OpenModuleButton";
 import {
   modules,
-  moduleHref,
+  moduleEntryHref,
   departments,
   type ModuleId,
 } from "../config/modules";
@@ -34,13 +35,10 @@ export function HomePage({
               <div className="module-department">{module.department}</div>
               <h3>{module.title}</h3>
               <p>{module.description}</p>
-              <Button
-                type="primary"
-                href={moduleHref(module, lastJobs[module.id])}
-                aria-label={`Открыть: ${module.title}`}
-              >
-                Открыть <ArrowRightOutlined />
-              </Button>
+              <OpenModuleButton
+                href={moduleEntryHref(module, lastJobs[module.id])}
+                label={`Открыть: ${module.title}`}
+              />
             </Card>
           ))}
         </div>

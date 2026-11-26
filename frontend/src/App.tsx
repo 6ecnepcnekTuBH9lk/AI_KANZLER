@@ -10,7 +10,6 @@ import {
   Drawer,
   Empty,
   Input,
-  Progress,
   Select,
   Space,
   Spin,
@@ -48,7 +47,8 @@ import { ShipmentDocumentsPage } from "./pages/ShipmentDocumentsPage";
 import { OrderInvoicePage } from "./pages/OrderInvoicePage";
 import { HistoryPage } from "./pages/HistoryPage";
 import { ProjectsPage } from "./pages/ProjectsPage";
-import { OneCConnection } from "./pages/OneCConnection";
+import { DeliveryGmroiPage, StockKpiPage } from "./pages/DeliveryGmroiPage";
+import { stockKpiRoute } from "./config/modules";
 
 const { Title, Text } = Typography;
 const tabs = [
@@ -275,6 +275,8 @@ function UploadRun({
       overrides={overrides}
       clarification={clarification}
       onCreated={onCreated}
+      loadingJob={loadingJob}
+      operationError={operationError}
     />
   );
 }
@@ -963,35 +965,19 @@ function ModulePage({
         needs={job?.error?.details?.needs}
         job={job?.id === jobId ? job : null}
         loadingJob={Boolean(jobId && job?.id !== jobId)}
-        operationError={module === "tnved" ? error : undefined}
+        operationError={
+          module === "merchandise" && job?.status === "completed"
+            ? undefined
+            : error
+        }
       />
-      {module === "merchandise" && error && (
+      {module === "merchandise" && job?.status === "completed" && error && (
         <Alert
           type="error"
           title={salesText(error)}
           showIcon
           closable
           onClose={() => setError("")}
-        />
-      )}
-      {module === "merchandise" && job && (
-        <Card className="run-status">
-          <Space>
-            <Status value={job.status} />
-            <Text strong>{salesText(job.title)}</Text>
-            <Text type="secondary">{salesText(job.message)}</Text>
-          </Space>
-          {isRunning(job) && (
-            <Progress percent={job.progress} status="active" />
-          )}
-        </Card>
-      )}
-      {module === "merchandise" && job?.status === "failed" && (
-        <Alert
-          type="error"
-          title="Обработка не завершена"
-          description={job.error?.message && salesText(job.error.message)}
-          showIcon
         />
       )}
       {job?.status === "completed" && job.result && (
@@ -1149,7 +1135,6 @@ function SettingsPage() {
           <Spin />
         )}
       </Card>
-      <OneCConnection />
     </>
   );
 }
@@ -1158,15 +1143,17 @@ export default function App() {
   const { path, jobId } = useRoute();
   const activeModule = modules.find((module) => module.route === path);
   const RunPage =
-    activeModule?.id === "order_invoice_reconciliation"
-      ? OrderInvoicePage
-      : activeModule?.id === "shipment_documents"
-        ? ShipmentDocumentsPage
-        : activeModule?.id === "shipment_schedule"
-          ? ShipmentSchedulePage
-          : activeModule?.id === "certificates"
-            ? CertificatesPage
-            : ModulePage;
+    activeModule?.id === "delivery_gmroi"
+      ? DeliveryGmroiPage
+      : activeModule?.id === "order_invoice_reconciliation"
+        ? OrderInvoicePage
+        : activeModule?.id === "shipment_documents"
+          ? ShipmentDocumentsPage
+          : activeModule?.id === "shipment_schedule"
+            ? ShipmentSchedulePage
+            : activeModule?.id === "certificates"
+              ? CertificatesPage
+              : ModulePage;
   const [lastJobs, setLastJobs] = useState<Partial<Record<ModuleId, string>>>(
     {},
   );
@@ -1183,6 +1170,8 @@ export default function App() {
     <Shell path={path} lastJobs={lastJobs}>
       {path === "/" ? (
         <HomePage lastJobs={lastJobs} />
+      ) : path === stockKpiRoute ? (
+        <StockKpiPage />
       ) : activeModule ? (
         <RunPage
           key={activeModule.id}

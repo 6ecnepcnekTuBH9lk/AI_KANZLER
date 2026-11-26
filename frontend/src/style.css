@@ -10,6 +10,7 @@
   --kanzler-focus: #775c42;
   --kanzler-header: #1c1b19;
   --header-height: 64px;
+  --module-block-gap: 16px;
   color: var(--kanzler-ink);
   background: var(--kanzler-canvas);
   font:
@@ -224,7 +225,7 @@ input:focus-visible {
 .module-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 16px;
+  gap: var(--module-block-gap);
 }
 .module-card .ant-card-body {
   height: 100%;
@@ -904,7 +905,56 @@ input:focus-visible {
   flex: 1 0 100%;
   width: 100%;
   height: 8px;
-  accent-color: var(--kanzler-accent, var(--kanzler-ink));
+  overflow: hidden;
+  border-radius: 4px;
+  background: var(--kanzler-stone);
+}
+.ved-operation-progress-fill {
+  display: block;
+  height: 100%;
+  overflow: hidden;
+  border-radius: inherit;
+  transition: width 0.4s ease;
+}
+.ved-operation-progress[aria-valuenow] .ved-operation-progress-fill {
+  background-color: var(--kanzler-ink);
+}
+.ved-operation-progress[data-active="true"] .ved-operation-progress-fill {
+  background-image: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgb(255 255 255 / 75%) 50%,
+    transparent 100%
+  );
+  background-size: min(30%, 96px) 100%;
+  background-repeat: no-repeat;
+  animation: operation-progress-shimmer 1.8s ease-in-out infinite alternate;
+}
+.ved-operation-progress[data-active="true"]:not([aria-valuenow])
+  .ved-operation-progress-fill {
+  background-image: linear-gradient(
+    90deg,
+    transparent 40%,
+    var(--kanzler-muted) 50%,
+    transparent 60%
+  );
+}
+@keyframes operation-progress-shimmer {
+  from {
+    background-position: 0% 50%;
+  }
+  to {
+    background-position: 100% 50%;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ved-operation-progress-fill {
+    transition: none;
+  }
+  .ved-operation-progress[data-active="true"] .ved-operation-progress-fill {
+    animation: none;
+    background-position: 50% 50%;
+  }
 }
 .sales-quality {
   margin-block-end: 16px;
@@ -930,7 +980,7 @@ input:focus-visible {
 .kpi-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 12px;
+  gap: var(--module-block-gap);
   margin-bottom: 16px;
 }
 .kpi-grid .ant-statistic-content {
@@ -947,8 +997,7 @@ input:focus-visible {
   width: min(230px, 100%);
   min-width: 180px;
 }
-.results-card .ant-card-body,
-.run-status .ant-card-body {
+.results-card .ant-card-body {
   padding: 16px;
 }
 .ant-alert {
@@ -1082,5 +1131,117 @@ input:focus-visible {
   }
   .kpi-grid .ant-statistic-content {
     font-size: 24px;
+  }
+}
+.gmroi-stack {
+  display: flex;
+  width: 100%;
+  min-width: 0;
+}
+
+.module-stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--module-block-gap);
+  min-width: 0;
+}
+
+.module-stack
+  > :is(.page-heading, .ant-card, .ant-alert, .kpi-grid, .ved-operation-status),
+.module-stack > .ant-tabs > .ant-tabs-nav {
+  margin-block: 0;
+}
+
+.gmroi-live,
+.gmroi-live-body,
+.gmroi-loading {
+  flex: 1;
+}
+
+.gmroi-loading {
+  display: grid;
+  place-items: center;
+  min-height: 4rem;
+}
+
+.gmroi-parameters,
+.gmroi-refresh,
+.gmroi-downloads {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.gmroi-parameters {
+  gap: 12px 18px;
+}
+
+.gmroi-filters {
+  display: grid;
+  flex: 0 1 21rem;
+  min-width: 0;
+  gap: 8px;
+}
+
+.gmroi-filters > label,
+.gmroi-filter-row {
+  display: grid;
+  grid-template-columns: 6.75rem minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.gmroi-downloads {
+  margin-inline-start: auto;
+}
+
+.gmroi-filter-row .ant-segmented-block .ant-segmented-item {
+  flex: 1 1 auto;
+}
+
+.gmroi-summaries,
+.gmroi-charts {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--module-block-gap);
+}
+
+.gmroi-summaries-paired,
+.gmroi-charts {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.gmroi-summary-total {
+  grid-column: 1 / -1;
+}
+
+.gmroi-chart {
+  height: 235px;
+  min-width: 0;
+}
+
+@media (max-width: 1024px) {
+  .gmroi-summaries-paired,
+  .gmroi-charts {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 767px) {
+  .gmroi-downloads {
+    margin-inline-start: 0;
+  }
+}
+
+@media (max-width: 360px) {
+  .gmroi-filters > label,
+  .gmroi-filter-row {
+    grid-template-columns: 6.25rem minmax(0, 1fr);
+  }
+
+  .gmroi-filter-row .ant-segmented-item-label {
+    padding-inline: 5px;
   }
 }

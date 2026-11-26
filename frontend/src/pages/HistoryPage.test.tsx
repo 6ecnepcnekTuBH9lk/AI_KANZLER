@@ -24,6 +24,130 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+it(
+  "называет отчёты по расширению и языку и сохраняет действия старых операций",
+  { timeout: 15000 },
+  async () => {
+    const completed = { ...operation, status: "completed" };
+    const fixtures = [
+      {
+        job: { ...completed, output_name: "график.XLSM" },
+        downloads: { Excel: "/api/shipment_schedule/runs/saved/export" },
+      },
+      {
+        job: {
+          ...completed,
+          id: "old-word",
+          title: "Старый GMROI",
+          module: "delivery_gmroi",
+          result: { reports: { docx: "отчёт.docx" } },
+        },
+        downloads: {
+          Word: "/api/stock-kpi/delivery-gmroi/runs/old-word/export/docx",
+        },
+      },
+      {
+        job: {
+          ...completed,
+          id: "pair",
+          title: "Комплект GMROI",
+          module: "delivery_gmroi",
+          result: { reports: { xlsx: "отчёт.xlsx", docx: "отчёт.docx" } },
+        },
+        downloads: {
+          Excel: "/api/stock-kpi/delivery-gmroi/runs/pair/export/xlsx",
+          Word: "/api/stock-kpi/delivery-gmroi/runs/pair/export/docx",
+        },
+      },
+      {
+        job: {
+          ...completed,
+          id: "languages",
+          title: "Два языка",
+          module: "order_invoice_reconciliation",
+          result: { reports: { ru: "отчёт.xlsx", en: "report.xlsx" } },
+        },
+        downloads: {
+          "Excel RU":
+            "/api/order-invoice-reconciliation/runs/languages/export/ru",
+          "Excel EN":
+            "/api/order-invoice-reconciliation/runs/languages/export/en",
+        },
+      },
+      {
+        job: {
+          ...completed,
+          id: "word-ru",
+          title: "Только русский",
+          module: "shipment_documents",
+          result: { reports: { ru: "отчёт.docx" } },
+        },
+        downloads: {
+          "Word RU": "/api/shipment-documents/runs/word-ru/export/ru",
+        },
+      },
+      {
+        job: {
+          ...completed,
+          id: "pdf",
+          title: "Другой формат",
+          output_name: "report.pdf",
+        },
+        downloads: { PDF: "/api/shipment_schedule/runs/pdf/export" },
+      },
+      {
+        job: {
+          ...completed,
+          id: "failed",
+          title: "Ошибка",
+          status: "failed",
+          output_name: "report.xlsx",
+        },
+        downloads: {},
+      },
+    ];
+    vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
+      Response.json({
+        items: fixtures.map(({ job }) => job),
+        total: fixtures.length,
+      }),
+    );
+    const { container } = render(
+      <ConfigProvider theme={{ token: { motion: false } }}>
+        <AntApp>
+          <HistoryPage onCleared={vi.fn()} />
+        </AntApp>
+      </ConfigProvider>,
+    );
+    const openLinks = await waitFor(() => {
+      const links = [
+        ...container.querySelectorAll(".operation-actions a[aria-label]"),
+      ];
+      expect(links).toHaveLength(fixtures.length);
+      return links;
+    });
+    for (const { job, downloads } of fixtures) {
+      const open = openLinks.find(
+        (link) => link.getAttribute("aria-label") === `Открыть: ${job.title}`,
+      );
+      expect(open).toBeDefined();
+      const links = [
+        ...open!.closest(".operation-actions")!.querySelectorAll("a"),
+      ].filter((link) => link !== open);
+      expect(
+        Object.fromEntries(
+          links.map((link) => [link.textContent, link.getAttribute("href")]),
+        ),
+      ).toEqual(downloads);
+      for (const link of links) {
+        expect(
+          link.querySelector('svg[data-icon="download"]'),
+        ).toBeInTheDocument();
+      }
+    }
+  },
+);
+
 async function openHistory(
   onCleared = vi.fn<(deletedIds: string[]) => void>(),
 ) {
@@ -75,7 +199,7 @@ it(
     expect(
       screen.getByRole("link", { name: "Открыть: Сохранённый график" }),
     ).toBeVisible();
-    expect(screen.getByRole("dialog")).toBeVisible();
+    await waitFor(() => expect(screen.getByRole("dialog")).toBeVisible());
   },
 );
 

@@ -8,7 +8,12 @@ import {
   MenuUnfoldOutlined,
   SettingOutlined,
 } from "@ant-design/icons";
-import { moduleHref, modules, type ModuleId } from "../config/modules";
+import {
+  moduleEntryHref,
+  modules,
+  stockKpiRoute,
+  type ModuleId,
+} from "../config/modules";
 import brand from "../assets/kanzler-symbol.png";
 
 const mobileQuery = "(max-width: 767px)";
@@ -47,7 +52,12 @@ export function Shell({
       <a
         className="nav-link"
         href={href}
-        aria-current={path === route ? "page" : undefined}
+        aria-current={
+          path === route ||
+          (route === stockKpiRoute && path.startsWith(route + "/"))
+            ? "page"
+            : undefined
+        }
         onClick={() => setOpenForPath(null)}
       >
         <span aria-hidden="true">{icon}</span>
@@ -72,10 +82,10 @@ export function Shell({
             .map((m) => (
               <div key={m.id}>
                 {navLink(
-                  m.route,
+                  m.id === "delivery_gmroi" ? stockKpiRoute : m.route,
                   m.title,
                   <m.icon />,
-                  moduleHref(m, lastJobs[m.id]),
+                  moduleEntryHref(m, lastJobs[m.id]),
                 )}
               </div>
             ))}
@@ -140,7 +150,13 @@ export function Shell({
       </header>
       <div className={`app-shell${compact ? " is-compact" : ""}`}>
         {!mobile && <aside className="sidebar">{navigation}</aside>}
-        <main id="main-content" tabIndex={-1} className="content">
+        <main
+          id="main-content"
+          tabIndex={-1}
+          className={
+            path.startsWith("/modules/") ? "content module-stack" : "content"
+          }
+        >
           {children}
         </main>
       </div>

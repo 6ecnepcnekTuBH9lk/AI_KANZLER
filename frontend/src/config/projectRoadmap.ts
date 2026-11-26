@@ -1,7 +1,11 @@
 import type { Department, ModuleId } from "./modules";
 import { modules } from "./modules";
 
-export const projectStatuses = ["Работает", "Планируется"] as const;
+export const projectStatuses = [
+  "Работает",
+  "Частично реализован",
+  "Планируется",
+] as const;
 export const projectPriorities = [
   "Очень высокий",
   "Высокий",
@@ -33,7 +37,12 @@ function group(department: Department, entries: Entry[]) {
       projectType,
       priority,
       moduleId,
-      status: moduleId ? ("Работает" as const) : ("Планируется" as const),
+      status:
+        id === "stock-kpi"
+          ? ("Частично реализован" as const)
+          : moduleId
+            ? ("Работает" as const)
+            : ("Планируется" as const),
     }),
   );
 }
@@ -283,6 +292,7 @@ export const projects = [
       "Авторасчет Inventory Months, GMROI, aged stock и отклонений",
       "1. Прямой экономический эффект",
       "Очень высокий",
+      "delivery_gmroi",
     ],
     [
       "model-launch",

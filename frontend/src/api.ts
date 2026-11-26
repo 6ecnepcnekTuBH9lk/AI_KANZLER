@@ -7,7 +7,8 @@ export type Job = {
     | "certificates"
     | "shipment_schedule"
     | "shipment_documents"
-    | "order_invoice_reconciliation";
+    | "order_invoice_reconciliation"
+    | "delivery_gmroi";
   title: string;
   status: "queued" | "running" | "awaiting_review" | "completed" | "failed";
   progress: number;

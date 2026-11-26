@@ -122,7 +122,7 @@ export function OperationStatusBar({
             </OperationMeta>
           )}
           {duration && <OperationMeta>Длительность: {duration}</OperationMeta>}
-          {stage && <OperationMeta>Этап: {stage}</OperationMeta>}
+          {stage && <OperationMeta>{stage}</OperationMeta>}
           {percent !== undefined && (
             <OperationMeta label={`Прогресс ${percent} %`}>
               {percent} %
@@ -131,12 +131,20 @@ export function OperationStatusBar({
         </>
       )}
       {showProgress && (
-        <progress
+        <div
           className="ved-operation-progress"
+          role="progressbar"
           aria-label="Прогресс задания"
-          max={100}
-          value={percent}
-        />
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={percent}
+          data-active={state === "running"}
+        >
+          <span
+            className="ved-operation-progress-fill"
+            style={percent === undefined ? undefined : { width: `${percent}%` }}
+          />
+        </div>
       )}
     </div>
   );

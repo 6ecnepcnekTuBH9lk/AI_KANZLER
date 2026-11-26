@@ -14,9 +14,6 @@ from app.core.config import ROOT, Settings
 from app.core.database import make_database
 from app.core.exceptions import BusinessError
 from app.core.jobs import JobExecutor
-from app.integrations.onec.config import OneCSettings
-from app.integrations.onec.router import router as onec_router
-from app.integrations.onec.service import OneCService
 from app.modules.certificates.router import router as certificates_router
 from app.modules.certificates.service import run as certificates_run
 from app.modules.merchandise.router import router as merchandise_router
@@ -27,6 +24,8 @@ from app.modules.shipment_documents.router import router as shipment_documents_r
 from app.modules.shipment_documents.service import run as shipment_documents_run
 from app.modules.shipment_schedule.router import router as shipment_schedule_router
 from app.modules.shipment_schedule.service import run as shipment_schedule_run
+from app.modules.stock_kpi.delivery_gmroi.router import router as gmroi_router
+from app.modules.stock_kpi.delivery_gmroi.service import run as gmroi_run
 from app.modules.tnved.router import router as tnved_router
 from app.modules.tnved.service import run as tnved_run
 from app.shared.api import router as shared_router
@@ -45,6 +44,7 @@ def create_app(settings=None, services=None):
             "shipment_schedule": shipment_schedule_run,
             "shipment_documents": shipment_documents_run,
             "order_invoice_reconciliation": order_invoice_run,
+            "delivery_gmroi": gmroi_run,
         }
     )
 
@@ -64,13 +64,11 @@ def create_app(settings=None, services=None):
         app.state.settings, app.state.sessions = settings, sessions
         app.state.files = FileService(settings, sessions)
         app.state.jobs = JobExecutor(settings, sessions, runners)
-        app.state.onec = OneCService(OneCSettings.from_env())
         app.state.jobs.recover()
         try:
             yield
         finally:
             app.state.jobs.close()
-            app.state.onec.close()
             engine.dispose()
             logging.getLogger().removeHandler(handler)
             handler.close()
@@ -130,7 +128,7 @@ def create_app(settings=None, services=None):
         }
 
     app.include_router(shared_router)
-    app.include_router(onec_router)
+    app.include_router(gmroi_router)
     app.include_router(tnved_router)
     app.include_router(merchandise_router)
     app.include_router(certificates_router)

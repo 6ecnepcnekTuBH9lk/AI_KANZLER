@@ -19,7 +19,11 @@ const job: Job = {
 it("показывает очередь и реальные данные этапа", () => {
   const view = render(<OperationStatusBar job={job} />);
   expect(screen.getByRole("status")).toHaveTextContent("В очереди");
-  expect(screen.getByRole("progressbar")).not.toHaveAttribute("value");
+  expect(screen.getByRole("progressbar")).not.toHaveAttribute("aria-valuenow");
+  expect(screen.getByRole("progressbar")).toHaveAttribute(
+    "data-active",
+    "false",
+  );
   expect(screen.getByRole("status")).not.toHaveTextContent("Этап:");
   view.rerender(
     <OperationStatusBar
@@ -31,11 +35,17 @@ it("показывает очередь и реальные данные эта�
       }}
     />,
   );
-  expect(screen.getByRole("status")).toHaveTextContent(
-    "Этап: Проверка реестра",
-  );
+  expect(screen.getByRole("status")).toHaveTextContent("Проверка реестра");
+  expect(screen.getByRole("status")).not.toHaveTextContent("Этап:");
   expect(screen.getByLabelText("Прогресс 42 %")).toBeVisible();
-  expect(screen.getByRole("progressbar")).toHaveAttribute("value", "42");
+  expect(screen.getByRole("progressbar")).toHaveAttribute(
+    "aria-valuenow",
+    "42",
+  );
+  expect(screen.getByRole("progressbar")).toHaveAttribute(
+    "data-active",
+    "true",
+  );
   const separators = screen
     .getByRole("status")
     .querySelectorAll(".ved-operation-separator");
@@ -45,8 +55,32 @@ it("показывает очередь и реальные данные эта�
     expect(separator).toHaveAttribute("aria-hidden", "true");
   }
   view.rerender(<OperationStatusBar job={null} submitting />);
-  expect(screen.getByRole("progressbar")).not.toHaveAttribute("value");
+  expect(screen.getByRole("progressbar")).not.toHaveAttribute("aria-valuenow");
   view.rerender(<OperationStatusBar job={{ ...job, status: "completed" }} />);
+  expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
+});
+
+it("сохраняет анимируемый элемент при опросе и отражает только реальный процент", () => {
+  const running = { ...job, status: "running" as const, message: "Обработка" };
+  const view = render(<OperationStatusBar job={running} />);
+  const bar = screen.getByRole("progressbar");
+  const fill = bar.firstElementChild;
+  expect(bar).toHaveAttribute("data-active", "true");
+  expect(bar).not.toHaveAttribute("aria-valuenow");
+  view.rerender(<OperationStatusBar job={{ ...running, progress: 65 }} />);
+  expect(bar).toHaveAttribute("aria-valuenow", "65");
+  expect(fill).toHaveStyle({ width: "65%" });
+  view.rerender(
+    <OperationStatusBar
+      job={{ ...running, progress: 80, message: "Сохраняем" }}
+    />,
+  );
+  expect(screen.getByRole("progressbar").firstElementChild).toBe(fill);
+  expect(bar).toHaveAttribute("aria-valuenow", "80");
+  expect(fill).toHaveStyle({ width: "80%" });
+  view.rerender(
+    <OperationStatusBar job={{ ...running, status: "awaiting_review" }} />,
+  );
   expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
 });
 
@@ -88,4 +122,5 @@ it("показывает исходную ошибку в раскрываемо
   const alert = screen.getByRole("alert");
   expect(alert).toHaveTextContent("Ошибка");
   expect(alert.querySelector("details summary")).toHaveTextContent(message);
+  expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
 });

@@ -19,6 +19,34 @@ afterEach(() => {
   window.localStorage.clear();
 });
 
+it("показывает фактический прогресс анализа продаж общим компонентом ВЭД", async () => {
+  window.history.replaceState(null, "", "/#/modules/merchandise?job=active");
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (url) =>
+    Response.json(
+      String(url) === "/api/jobs/active"
+        ? {
+            id: "active",
+            module: "merchandise",
+            status: "running",
+            progress: 42,
+            message: "Читаем источники",
+            files: [],
+          }
+        : { files: {} },
+    ),
+  );
+  render(<App />);
+  const progress = await screen.findByRole("progressbar", {
+    name: "Прогресс задания",
+  });
+  expect(progress).toHaveAttribute("aria-valuenow", "42");
+  expect(progress).toHaveClass("ved-operation-progress");
+  expect(screen.getByLabelText("Прогресс 42 %")).toBeVisible();
+  expect(screen.getByText("Читаем источники")).toBeVisible();
+  expect(screen.getByRole("status")).not.toHaveTextContent("Этап:");
+  expect(screen.queryByText("Анализ коллекции")).not.toBeInTheDocument();
+});
+
 it("загружает справочник по роли и показывает замену сразу после сохранения", async () => {
   window.history.replaceState(null, "", "/#/modules/merchandise");
   const saved = {
@@ -110,7 +138,8 @@ it("показывает статичные группы качества и и�
     );
   });
   render(<App />);
-  await screen.findByText("ОЗ26 - 30.08.2026");
+  await screen.findByText("Готово");
+  expect(screen.queryByText("ОЗ26 - 30.08.2026")).not.toBeInTheDocument();
   expect(
     screen.queryByText("Источники открытого задания"),
   ).not.toBeInTheDocument();
@@ -145,22 +174,15 @@ it("показывает статичные группы качества и и�
 
 it("показывает в настройках четыре параметра из API", async () => {
   window.history.replaceState(null, "", "/#/settings");
-  const fetcher = vi.spyOn(globalThis, "fetch").mockImplementation(
-    async (url) =>
-      new Response(
-        JSON.stringify(
-          url === "/api/settings"
-            ? {
-                version: "qa-1.3",
-                storage: "Тестовое хранилище",
-                max_upload_mb: 123,
-                workers: 7,
-                alta_source: "https://www.alta.ru/",
-                resources: ["Ресурс для теста"],
-              }
-            : { status: "not_configured", method: "MCP:RSV Data" },
-        ),
-      ),
+  const fetcher = vi.spyOn(globalThis, "fetch").mockResolvedValue(
+    Response.json({
+      version: "qa-1.3",
+      storage: "Тестовое хранилище",
+      max_upload_mb: 123,
+      workers: 7,
+      alta_source: "https://www.alta.ru/",
+      resources: ["Ресурс для теста"],
+    }),
   );
   const { container } = render(<App />);
   expect(await screen.findByText("qa-1.3")).toBeVisible();
@@ -183,47 +205,8 @@ it("показывает в настройках четыре параметра
   expect(screen.getByText("123 МБ")).toBeVisible();
   expect(screen.getByText("7")).toBeVisible();
   expect(screen.queryByText("Правила обработки")).not.toBeInTheDocument();
-  expect(await screen.findByText("Не настроено")).toBeVisible();
-  expect(container.querySelectorAll("main .ant-card")).toHaveLength(2);
-});
-
-it("проверяет подключение к 1С и показывает результат диагностики", async () => {
-  window.history.replaceState(null, "", "/#/settings");
-  const timestamp = "2026-11-19T10:00:00Z";
-  const fetcher = vi
-    .spyOn(globalThis, "fetch")
-    .mockImplementation(async (url) => {
-      if (url === "/api/settings") {
-        return Response.json({
-          version: "test",
-          storage: "SQLite",
-          max_upload_mb: 100,
-          workers: 10,
-        });
-      }
-      const connected = url === "/api/integrations/1c/check";
-      return Response.json({
-        status: connected ? "connected" : "not_checked",
-        database: "Trade_2019",
-        method: "MCP:RSV Data",
-        last_successful_check: connected ? timestamp : null,
-        error: null,
-      });
-    });
-  const { container } = render(<App />);
-  expect(await screen.findByText("Не проверено")).toBeVisible();
-  fireEvent.click(
-    screen.getByRole("button", { name: "Проверить подключение" }),
-  );
-  expect(await screen.findByText("Подключено")).toBeVisible();
-  expect(screen.getByText("Trade_2019")).toBeVisible();
-  expect(container.querySelector("time")).toHaveAttribute(
-    "datetime",
-    timestamp,
-  );
-  expect(fetcher).toHaveBeenCalledWith("/api/integrations/1c/check", {
-    method: "POST",
-  });
+  expect(container.querySelectorAll("main .ant-card")).toHaveLength(1);
+  expect(screen.queryByText("Подключение к 1С")).not.toBeInTheDocument();
 });
 
 it.each([{ limit: 6 }, { limit: undefined }])(
@@ -262,14 +245,16 @@ it.each([{ limit: 6 }, { limit: undefined }])(
       await screen.findByRole("link", { name: "Открыть: Задание ВЭД" }),
     ).toHaveAttribute("href", "#/modules/tnved?job=saved");
     expect(
-      screen.getByRole("link", { name: "Скачать: Задание ВЭД" }),
+      screen.getByRole("link", {
+        name: limit ? "Скачать: Задание ВЭД" : "Excel",
+      }),
     ).toHaveAttribute("href", "/api/tnved/runs/saved/export");
     const documentActions = screen
       .getByRole("link", { name: "Открыть: Отгрузочные документы" })
       .closest(".operation-actions");
     for (const language of ["ru", "en"]) {
       const link = screen.getByRole("link", {
-        name: `Скачать ${language.toUpperCase()}`,
+        name: `${limit ? "Скачать" : "Excel"} ${language.toUpperCase()}`,
       });
       expect(documentActions).toContainElement(link);
       expect(link.querySelector('[data-icon="download"]')).toBeInTheDocument();

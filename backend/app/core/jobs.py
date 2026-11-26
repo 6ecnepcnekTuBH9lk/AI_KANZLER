@@ -23,9 +23,10 @@ class JobExecutor:
                 job.error = {"message": job.message}
                 job.finished_at = now()
 
-    def submit(self, module, files, options):
+    def submit(self, module, files, options, *, identifier=None):
         with self.sessions.begin() as db:
             job = Job(
+                id=identifier,
                 module=module,
                 title={
                     "tnved": "Классификация ТН ВЭД",
@@ -33,6 +34,7 @@ class JobExecutor:
                     "shipment_schedule": "График отгрузок",
                     "shipment_documents": "Проверка отгрузочных документов",
                     "order_invoice_reconciliation": "Сверка заказов и инвойсов",
+                    "delivery_gmroi": "GMROI поставок и партий",
                 }.get(module, "Анализ коллекции"),
                 file_ids=files,
                 options=options,

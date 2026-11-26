@@ -5,6 +5,7 @@ import {
   FileSearchOutlined,
   SwapOutlined,
   TagsOutlined,
+  DashboardOutlined,
 } from "@ant-design/icons";
 import type { Job } from "../api";
 
@@ -27,7 +28,7 @@ type Module = {
   department: Department;
   description: string;
   icon: typeof BarChartOutlined;
-  route: `/modules/${ModuleId}`;
+  route: `/modules/${ModuleId}` | "/modules/stock_kpi/delivery_gmroi";
   availability: "available";
 };
 
@@ -92,8 +93,25 @@ export const modules: readonly Module[] = [
     route: "/modules/order_invoice_reconciliation",
     availability: "available",
   },
+  {
+    id: "delivery_gmroi",
+    route: "/modules/stock_kpi/delivery_gmroi",
+    title: "KPI запаса",
+    department: "Коммерческий отдел",
+    description: "GMROI сезонных поставок и партий NOS по выгрузкам из 1С.",
+    icon: DashboardOutlined,
+    availability: "available",
+  },
 ];
+
+export const stockKpiRoute = "/modules/stock_kpi";
 
 export function moduleHref(module: Module, jobId?: string | null) {
   return `#${module.route}${jobId ? `?job=${encodeURIComponent(jobId)}` : ""}`;
+}
+
+export function moduleEntryHref(module: Module, jobId?: string | null) {
+  return module.id === "delivery_gmroi"
+    ? `#${stockKpiRoute}`
+    : moduleHref(module, jobId);
 }

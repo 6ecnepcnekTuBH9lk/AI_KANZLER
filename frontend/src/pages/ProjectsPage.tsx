@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Card, Empty, Input, Select, Tag } from "antd";
 import { PageHeader } from "../app/PageHeader";
-import { departments, modules, moduleHref } from "../config/modules";
+import { departments, modules, moduleEntryHref } from "../config/modules";
 import {
   projects,
   projectPriorities,
@@ -121,7 +121,15 @@ export function ProjectsPage() {
                       >
                         {project.priority}
                       </Tag>
-                      <Tag color={module ? "success" : "default"}>
+                      <Tag
+                        color={
+                          project.status === "Частично реализован"
+                            ? "processing"
+                            : module
+                              ? "success"
+                              : "default"
+                        }
+                      >
                         {project.status}
                       </Tag>
                     </div>
@@ -130,7 +138,7 @@ export function ProjectsPage() {
                     <p>{project.description}</p>
                     {module && (
                       <a
-                        href={moduleHref(module)}
+                        href={moduleEntryHref(module)}
                         className="project-module-link"
                       >
                         <module.icon aria-hidden="true" />

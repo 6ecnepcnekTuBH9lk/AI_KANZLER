@@ -10,6 +10,72 @@ const bilingualRoutes = {
   order_invoice_reconciliation: "order-invoice-reconciliation",
 };
 
+const formatNames: Record<string, string> = {
+  xls: "Excel",
+  xlsx: "Excel",
+  xlsm: "Excel",
+  xlsb: "Excel",
+  doc: "Word",
+  docx: "Word",
+};
+
+function documentLabel(filename: string, language?: "ru" | "en") {
+  const extension = filename.match(/\.([a-z\d]+)$/i)?.[1].toLowerCase();
+  const format = extension
+    ? (formatNames[extension] ?? extension.toUpperCase())
+    : "Файл";
+  return language ? `${format} ${language.toUpperCase()}` : format;
+}
+
+type OperationDownload = {
+  href: string;
+  label: string;
+  recentLabel: string;
+  recentAriaLabel?: string;
+};
+
+function downloads(job: Job): OperationDownload[] {
+  if (job.status !== "completed") return [];
+  const id = encodeURIComponent(job.id);
+  const bilingual = bilingualRoutes[job.module as keyof typeof bilingualRoutes];
+  if (bilingual)
+    return (["ru", "en"] as const).flatMap((language) => {
+      const filename = job.result?.reports?.[language];
+      return typeof filename === "string" && filename
+        ? [
+            {
+              href: `/api/${bilingual}/runs/${id}/export/${language}`,
+              label: documentLabel(filename, language),
+              recentLabel: `Скачать ${language.toUpperCase()}`,
+            },
+          ]
+        : [];
+    });
+  if (job.module === "delivery_gmroi")
+    return (["xlsx", "docx"] as const).flatMap((format) => {
+      const filename = job.result?.reports?.[format];
+      if (typeof filename !== "string" || !filename) return [];
+      const label = documentLabel(filename);
+      return [
+        {
+          href: `/api/stock-kpi/delivery-gmroi/runs/${id}/export/${format}`,
+          label,
+          recentLabel: label,
+        },
+      ];
+    });
+  return job.output_name
+    ? [
+        {
+          href: `/api/${job.module}/runs/${id}/export`,
+          label: documentLabel(job.output_name),
+          recentLabel: "Скачать",
+          recentAriaLabel: `Скачать: ${job.title}`,
+        },
+      ]
+    : [];
+}
+
 export function Operations({ limit }: { limit?: number }) {
   const [jobs, setJobs] = useState<Job[]>([]);
   const [loading, setLoading] = useState(true);
@@ -22,7 +88,9 @@ export function Operations({ limit }: { limit?: number }) {
       job.result?.reports?.en,
   )
     ? 304
-    : 200;
+    : jobs.some((job) => job.module === "delivery_gmroi")
+      ? 304
+      : 200;
   useEffect(() => {
     let active = true;
     let timer: ReturnType<typeof setTimeout>;
@@ -104,7 +172,10 @@ export function Operations({ limit }: { limit?: number }) {
             title: "Модуль",
             dataIndex: "module",
             render: (value) =>
-              modules.find((module) => module.id === value)?.title ?? value,
+              value === "delivery_gmroi"
+                ? "GMROI поставок и партий"
+                : (modules.find((module) => module.id === value)?.title ??
+                  value),
           },
           {
             title: "Статус",
@@ -117,8 +188,6 @@ export function Operations({ limit }: { limit?: number }) {
             width: actionWidth,
             render: (_, job) => {
               const module = modules.find((module) => module.id === job.module);
-              const bilingual =
-                bilingualRoutes[job.module as keyof typeof bilingualRoutes];
               return (
                 <div className="operation-actions">
                   {module && (
@@ -130,33 +199,19 @@ export function Operations({ limit }: { limit?: number }) {
                       Открыть
                     </Button>
                   )}
-                  {job.status === "completed" &&
-                    bilingual &&
-                    (["ru", "en"] as const).map(
-                      (language) =>
-                        job.result?.reports?.[language] && (
-                          <Button
-                            key={language}
-                            size="small"
-                            icon={<DownloadOutlined aria-hidden="true" />}
-                            href={`/api/${bilingual}/runs/${encodeURIComponent(job.id)}/export/${language}`}
-                          >
-                            Скачать {language.toUpperCase()}
-                          </Button>
-                        ),
-                    )}
-                  {job.status === "completed" &&
-                    !bilingual &&
-                    job.output_name && (
+                  {downloads(job).map(
+                    ({ href, label, recentLabel, recentAriaLabel }) => (
                       <Button
+                        key={href}
                         size="small"
-                        href={`/api/${job.module}/runs/${encodeURIComponent(job.id)}/export`}
-                        aria-label={`Скачать: ${job.title}`}
-                        icon={<DownloadOutlined />}
+                        href={href}
+                        aria-label={limit ? recentAriaLabel : undefined}
+                        icon={<DownloadOutlined aria-hidden="true" />}
                       >
-                        Скачать
+                        {limit ? recentLabel : label}
                       </Button>
-                    )}
+                    ),
+                  )}
                 </div>
               );
             },

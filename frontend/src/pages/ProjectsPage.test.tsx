@@ -19,7 +19,7 @@ import favicon from "../assets/favicon-32.png?url";
 
 afterEach(cleanup);
 
-it("сохраняет утверждённые 29 записей, приоритеты и шесть рабочих привязок", () => {
+it("сохраняет 29 записей, шесть работающих проектов и частично реализованный KPI запаса", () => {
   expect(modules.map((module) => module.id)).toEqual([
     "merchandise",
     "tnved",
@@ -27,8 +27,9 @@ it("сохраняет утверждённые 29 записей, приори�
     "shipment_schedule",
     "shipment_documents",
     "order_invoice_reconciliation",
+    "delivery_gmroi",
   ]);
-  expect(new Set(modules.map((module) => module.route)).size).toBe(6);
+  expect(new Set(modules.map((module) => module.route)).size).toBe(7);
   expect(projects).toHaveLength(29);
   expect(new Set(projects.map((project) => project.id)).size).toBe(29);
   expect(projects.every((project) => project.description.trim())).toBe(true);
@@ -64,7 +65,7 @@ it("сохраняет утверждённые 29 записей, приори�
   ]);
   expect(
     projects.filter((project) => project.status === "Планируется"),
-  ).toHaveLength(23);
+  ).toHaveLength(22);
   expect(new Set(projects.map((project) => project.status))).toEqual(
     new Set(projectStatuses),
   );
@@ -82,7 +83,7 @@ it("сохраняет утверждённые 29 записей, приори�
       .map(({ name, status }) => [name, status]),
   ).toEqual([
     ["Анализ продаж", "Работает"],
-    ["KPI запаса", "Планируется"],
+    ["KPI запаса", "Частично реализован"],
     ["запуск новой модели", "Планируется"],
     ["сигналы для действий", "Планируется"],
     ["отчетность", "Планируется"],
@@ -120,6 +121,7 @@ it("ищет инициативы по названию и не даёт зап�
     "#/modules/shipment_schedule",
     "#/modules/order_invoice_reconciliation",
     "#/modules/merchandise",
+    "#/modules/stock_kpi",
   ]);
   const card = screen
     .getByRole("heading", { name: "Подбор кодов ТН ВЭД" })
