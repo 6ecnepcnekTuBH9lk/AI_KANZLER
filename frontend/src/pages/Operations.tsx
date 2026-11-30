@@ -9,6 +9,13 @@ const bilingualRoutes = {
   shipment_documents: "shipment-documents",
   order_invoice_reconciliation: "order-invoice-reconciliation",
 };
+const gmroiRoutes = {
+  delivery_gmroi: "delivery-gmroi",
+  seasonal_gmroi: "seasonal-gmroi",
+  corporate_gmroi: "corporate-gmroi",
+  aged_stock: "aged-stock",
+  inventory_months: "inventory-months",
+};
 
 const formatNames: Record<string, string> = {
   xls: "Excel",
@@ -51,23 +58,26 @@ function downloads(job: Job): OperationDownload[] {
           ]
         : [];
     });
-  if (job.module === "delivery_gmroi")
+  const gmroi = gmroiRoutes[job.module as keyof typeof gmroiRoutes];
+  if (gmroi)
     return (["xlsx", "docx"] as const).flatMap((format) => {
       const filename = job.result?.reports?.[format];
       if (typeof filename !== "string" || !filename) return [];
       const label = documentLabel(filename);
       return [
         {
-          href: `/api/stock-kpi/delivery-gmroi/runs/${id}/export/${format}`,
+          href: `/api/stock-kpi/${gmroi}/runs/${id}/export/${format}`,
           label,
           recentLabel: label,
         },
       ];
     });
+  const route =
+    job.module === "shipment_schedule" ? "shipment-schedule" : job.module;
   return job.output_name
     ? [
         {
-          href: `/api/${job.module}/runs/${id}/export`,
+          href: `/api/${route}/runs/${id}/export`,
           label: documentLabel(job.output_name),
           recentLabel: "Скачать",
           recentAriaLabel: `Скачать: ${job.title}`,
@@ -88,7 +98,7 @@ export function Operations({ limit }: { limit?: number }) {
       job.result?.reports?.en,
   )
     ? 304
-    : jobs.some((job) => job.module === "delivery_gmroi")
+    : jobs.some((job) => job.module in gmroiRoutes)
       ? 304
       : 200;
   useEffect(() => {

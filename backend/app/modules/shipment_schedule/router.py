@@ -6,7 +6,8 @@ from app.core.exceptions import InputError
 from app.modules.shipment_schedule import importers, service
 from app.modules.shipment_schedule.review import Decisions, require_ready
 from app.shared.api import export_response, require_job, rows_response
-from app.shared.models import FileRecord, Job, now
+from app.shared.export_names import report_day
+from app.shared.models import FileRecord, Job
 from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
@@ -53,7 +54,7 @@ async def create(
         "stage": "preview",
         "supplier": supplier,
         "hashes": hashes,
-        "date": now().astimezone(service.MOSCOW).date().isoformat(),
+        "date": report_day().isoformat(),
         "revision": 0,
     }
     return {"id": request.app.state.jobs.submit(MODULE, ids, options)}
@@ -159,9 +160,10 @@ def report(identifier: str, request: Request, detailed: bool = False):
         job = require_job(db, identifier, MODULE)
         if job.status != "completed":
             raise HTTPException(409, "Контрольный отчёт ещё не готов.")
-        name = "report.json" if detailed else "report.csv"
+        extension = "json" if detailed else "csv"
+        filename = job.result.get("report_names", {}).get(extension, f"Проверка переноса.{extension}")
         return FileResponse(
-            Path(job.output_path).with_name(name),
-            filename=f"Проверка переноса.{name.split('.')[-1]}",
+            Path(job.output_path).with_name(f"report.{extension}"),
+            filename=filename,
             media_type="application/json" if detailed else "text/csv",
         )

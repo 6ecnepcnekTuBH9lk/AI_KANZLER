@@ -2,6 +2,7 @@
 
 import posixpath
 import re
+from copy import deepcopy
 from datetime import date, datetime
 from zipfile import ZipFile
 
@@ -80,6 +81,47 @@ def quantity_price_formula(expression, quantity, price, row):
     normalized = re.sub(r"[\s$]", "", expression).upper()
     q, p = f"{quantity}{row}", f"{price}{row}"
     return normalized in {f"={q}*{p}", f"={p}*{q}", f"=ROUND({q}*{p},2)", f"=ROUND({p}*{q},2)"}
+
+
+def fit_date_columns(xml, mapping):
+    """Keep transferred dates readable while preserving surrounding column definitions."""
+    date_columns = sorted(mapping[field] for field in DATES & mapping.keys())
+    if not date_columns:
+        return
+    minimum = 13
+    settings = xml.find(tag("sheetFormatPr"))
+    default = float(settings.get("defaultColWidth", "8.43")) if settings is not None else 8.43
+    columns = xml.find(tag("cols"))
+    for index in date_columns:
+        existing = (
+            next(
+                (node for node in columns if int(node.get("min")) <= index <= int(node.get("max"))),
+                None,
+            )
+            if columns is not None
+            else None
+        )
+        width = float(existing.get("width", default)) if existing is not None else default
+        if width >= minimum or (existing is not None and existing.get("hidden") in {"1", "true"}):
+            continue
+        if columns is None:
+            columns = etree.Element(tag("cols"))
+            xml.insert(xml.index(xml.find(tag("sheetData"))), columns)
+        updated = deepcopy(existing) if existing is not None else etree.Element(tag("col"))
+        for key, value in {"min": index, "max": index, "width": minimum, "customWidth": 1}.items():
+            updated.set(key, str(value))
+        if existing is not None:
+            first, last = int(existing.get("min")), int(existing.get("max"))
+            for beginning, end in ((first, index - 1), (index + 1, last)):
+                if beginning <= end:
+                    part = deepcopy(existing)
+                    part.set("min", str(beginning))
+                    part.set("max", str(end))
+                    columns.append(part)
+            columns.remove(existing)
+        columns.append(updated)
+    if columns is not None:
+        columns[:] = sorted(columns, key=lambda node: int(node.get("min")))
 
 
 def prepare_patch(source, plan):
@@ -272,6 +314,8 @@ def prepare_patch(source, plan):
             if calc is not None and calc.get("fullCalcOnLoad") != "1":
                 calc.set("fullCalcOnLoad", "1")
                 changes["xl/workbook.xml"] = serialize(workbook_xml)
+        if expected:
+            fit_date_columns(xml, mapping)
         changes[sheet_part] = serialize(xml)
     return changes, expected, assigned, sheet_part
 
@@ -313,14 +357,14 @@ def export(source, target, plan):
         with ZipFile(source) as original, ZipFile(target, "w") as final:
             for info in original.infolist():
                 final.writestr(info, changes.get(info.filename, original.read(info)))
-        verify(source, target, changes, expected, sheet_part, plan["destination"])
+        verify(source, target, changes, expected, sheet_part, plan)
     except Exception:
         target.unlink(missing_ok=True)
         raise
     return assigned
 
 
-def verify(source, target, changes, expected, sheet_part, destination):
+def verify(source, target, changes, expected, sheet_part, plan):
     with ZipFile(source) as original, ZipFile(target) as final:
         if final.testzip() or original.namelist() != final.namelist():
             raise IntegrityError("Результат содержит повреждённые или отсутствующие части XLSX.")
@@ -338,6 +382,8 @@ def verify(source, target, changes, expected, sheet_part, destination):
                 and etree.tostring(cell) != etree.tostring(got[coordinate])
             ):
                 raise IntegrityError(f"Исходная ячейка {coordinate} изменилась вне решения пользователя.")
+        if expected:
+            fit_date_columns(old, plan["table"]["columns"])
         for key in (
             "sheetViews",
             "mergeCells",
@@ -352,6 +398,7 @@ def verify(source, target, changes, expected, sheet_part, destination):
             ]:
                 raise IntegrityError(f"Не сохранён исходный элемент структуры {key}.")
     with open_book(target, data_only=False) as workbook:
+        destination = plan["destination"]
         for coordinate, value in expected.items():
             current = workbook[destination][coordinate].value
             if isinstance(current, datetime):

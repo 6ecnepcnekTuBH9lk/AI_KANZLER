@@ -1,15 +1,15 @@
 """Background entry point shared by initial and reviewed shipment checks."""
 
-from datetime import datetime, timedelta, timezone
+from datetime import datetime
 from hashlib import file_digest
 
 from app.core.exceptions import InputError
 from app.modules.shipment_documents import importers, reconciliation, reporting
+from app.shared.export_names import MOSCOW, export_name, report_day
 from app.shared.models import now
 
 MODULE = "shipment_documents"
 TITLE = "Проверка отгрузочных документов"
-MOSCOW = timezone(timedelta(hours=3))
 
 
 def validate_files(files):
@@ -49,10 +49,13 @@ def run(files, options, output_dir, progress, sessions=None):
     )
     progress(80, "Формирование и проверка отчётов RU и EN")
     sources = {role: file.original_name for role, (file, _) in mapping.items()}
+    day = report_day()
     output = reporting.export_reports(output_dir, summary, sections, sources, started.astimezone(MOSCOW))
     validate_files(files)
     reporting.display_sections(sections)
-    summary["reports"] = dict(reporting.FILENAMES)
+    summary["reports"] = {
+        lang: export_name(TITLE, day, "xlsx", language=lang) for lang in reporting.FILENAMES
+    }
     summary["decisions"] = options.get("decisions", {})
     summary["sources"] = sources
-    return summary, sections, output, output.name, []
+    return summary, sections, output, summary["reports"]["ru"], []

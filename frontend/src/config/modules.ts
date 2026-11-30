@@ -28,9 +28,22 @@ type Module = {
   department: Department;
   description: string;
   icon: typeof BarChartOutlined;
-  route: `/modules/${ModuleId}` | "/modules/stock_kpi/delivery_gmroi";
+  route: `/modules/${ModuleId}` | `/modules/stock_kpi/${ModuleId}`;
+  childOnly?: true;
   availability: "available";
 };
+
+export const agedStockModule = {
+  id: "aged_stock",
+  route: "/modules/stock_kpi/aged_stock",
+  title: "Доля старого запаса",
+  department: "Коммерческий отдел",
+  description:
+    "Анализ доли старого товарного запаса по коллекциям и последнему внешнему поступлению.",
+  icon: DashboardOutlined,
+  availability: "available",
+  childOnly: true,
+} satisfies Module;
 
 export const modules: readonly Module[] = [
   {
@@ -98,11 +111,46 @@ export const modules: readonly Module[] = [
     route: "/modules/stock_kpi/delivery_gmroi",
     title: "KPI запаса",
     department: "Коммерческий отдел",
-    description: "GMROI сезонных поставок и партий NOS по выгрузкам из 1С.",
+    description:
+      "GMROI поставок, партий NOS и сезонных коллекций по выгрузкам 1С.",
     icon: DashboardOutlined,
     availability: "available",
   },
+  {
+    id: "seasonal_gmroi",
+    route: "/modules/stock_kpi/seasonal_gmroi",
+    title: "GMROI коллекций",
+    department: "Коммерческий отдел",
+    description: "Анализ эффективности товарного запаса сезонных коллекций.",
+    icon: DashboardOutlined,
+    availability: "available",
+    childOnly: true,
+  },
+  {
+    id: "corporate_gmroi",
+    route: "/modules/stock_kpi/corporate_gmroi",
+    title: "Корпоративный GMROI",
+    department: "Коммерческий отдел",
+    description:
+      "Динамика эффективности запаса компании и товарных групп за скользящие 12 месяцев.",
+    icon: DashboardOutlined,
+    availability: "available",
+    childOnly: true,
+  },
+  {
+    id: "inventory_months",
+    route: "/modules/stock_kpi/inventory_months",
+    title: "Общий запас в месяцах (TIM)",
+    department: "Коммерческий отдел",
+    description: "Обеспеченность запасом, динамика TIM и выполнение цели по компании и товарным группам.",
+    icon: DashboardOutlined,
+    availability: "available",
+    childOnly: true,
+  },
+  agedStockModule,
 ];
+
+export const entryModules = modules.filter((module) => !module.childOnly);
 
 export const stockKpiRoute = "/modules/stock_kpi";
 

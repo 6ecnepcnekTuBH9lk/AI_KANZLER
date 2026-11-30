@@ -13,7 +13,6 @@ import {
   Spin,
   Table,
   Tabs,
-  Tag,
 } from "antd";
 import type { TableColumnsType, TablePaginationConfig } from "antd";
 import { ArrowRightOutlined, DownloadOutlined } from "@ant-design/icons";
@@ -31,7 +30,7 @@ import { api, isRunning, type Job } from "../api";
 import { PageHeader } from "../app/PageHeader";
 import { OpenModuleButton } from "../app/OpenModuleButton";
 import { Status } from "../app/Status";
-import { stockKpiRoute } from "../config/modules";
+import { agedStockModule, moduleHref, stockKpiRoute } from "../config/modules";
 
 const endpoint = "/api/stock-kpi/delivery-gmroi";
 const title = "GMROI поставок и партий";
@@ -196,17 +195,26 @@ export function StockKpiPage() {
           <p>{description}</p>
           <OpenModuleButton href={route} />
         </Card>
-        {[
-          "GMROI коллекций",
-          "Корпоративный GMROI",
-          "Inventory Months",
-          "Aged Stock",
-        ].map((name) => (
-          <Card className="module-card" key={name}>
-            <h3>{name}</h3>
-            <Tag>Запланировано</Tag>
-          </Card>
-        ))}
+        <Card className="module-card">
+          <h3>GMROI коллекций</h3>
+          <p>Анализ эффективности товарного запаса сезонных коллекций.</p>
+          <OpenModuleButton href={`#${stockKpiRoute}/seasonal_gmroi`} />
+        </Card>
+        <Card className="module-card">
+          <h3>Корпоративный GMROI</h3>
+          <p>Динамика эффективности запаса компании за скользящие 12 месяцев.</p>
+          <OpenModuleButton href={`#${stockKpiRoute}/corporate_gmroi`} />
+        </Card>
+        <Card className="module-card">
+          <h3>Общий запас в месяцах (TIM)</h3>
+          <p>Обеспеченность запасом, динамика TIM и выполнение цели по компании и товарным группам.</p>
+          <OpenModuleButton href={`#${stockKpiRoute}/inventory_months`} />
+        </Card>
+        <Card className="module-card">
+          <h3>{agedStockModule.title}</h3>
+          <p>{agedStockModule.description}</p>
+          <OpenModuleButton href={moduleHref(agedStockModule)} />
+        </Card>
       </div>
     </>
   );

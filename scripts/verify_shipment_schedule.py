@@ -3,7 +3,6 @@
 import argparse
 import json
 import sys
-from datetime import datetime
 from decimal import Decimal
 from hashlib import sha256
 from pathlib import Path
@@ -15,6 +14,7 @@ from openpyxl import load_workbook
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "backend"))
 from app.modules.shipment_schedule import importers, service
+from app.shared.export_names import report_day
 
 NAMES = (
     "График отгрузок.xlsx",
@@ -25,6 +25,7 @@ NAMES = (
 
 
 def verify(input_dir, output_dir):
+    case = json.loads((input_dir / "regression-case.json").read_text(encoding="utf-8-sig"))
     paths = [input_dir / name for name in NAMES]
     hashes = [sha256(path.read_bytes()).hexdigest() for path in paths]
     files = [
@@ -34,13 +35,14 @@ def verify(input_dir, output_dir):
     options = {
         "stage": "final",
         "hashes": hashes[:3],
-        "supplier": "SHP",
-        "decisions": {"selected": ["Pants"], "destination": "SS27"},
-        "date": datetime.now(service.MOSCOW).date().isoformat(),
+        "supplier": case["supplier"],
+        "decisions": {"selected": case["selected"], "destination": case["destination"]},
+        "date": report_day().isoformat(),
     }
     result, sections, output, _, _ = service.run(files, options, output_dir, lambda *_: None)
-    assert result["counts"] == {"add": 7, "excluded": 1}
-    assert result["quantity_added"] == 8200 and result["amounts_added"] == {"USD": "85450.00"}
+    assert result["counts"] == case["counts"]
+    assert result["quantity_added"] == case["quantity_added"]
+    assert result["amounts_added"] == case["amounts_added"]
     assert [sha256(p.read_bytes()).hexdigest() for p in paths] == hashes
     with ZipFile(paths[0]) as original, ZipFile(output) as updated:
         for name in original.namelist():
@@ -60,7 +62,7 @@ def verify(input_dir, output_dir):
             if row["action"] != "add":
                 continue
             index += 1
-            initial_position = 188 + index
+            initial_position = case["first_skill_row"] + index - 1
             position = row["schedule_row"]
             assert position == initial_position, row["article"]
             a, e = actual[sheet], expected[sheet]
@@ -103,7 +105,7 @@ def verify(input_dir, output_dir):
                 }
             )
         assert source[sheet].freeze_panes == actual[sheet].freeze_panes == "A3"
-        assert actual[sheet].auto_filter.ref == "A2:AQ195"
+        assert actual[sheet].auto_filter.ref == case["autofilter"]
         assert str(source[sheet].page_setup) == str(actual[sheet].page_setup)
         assert str(source[sheet].page_margins) == str(actual[sheet].page_margins)
         assert str(source[sheet].merged_cells) == str(actual[sheet].merged_cells)
@@ -135,7 +137,7 @@ def verify(input_dir, output_dir):
     lines = [
         "# Сверка графика отгрузок с результатом Skill",
         "",
-        "Все товарные поля совпали по семи позициям. Суммы сопоставлены с учётом точности Excel.",
+        f"Все товарные поля совпали по {len(changes)} позициям. Суммы сопоставлены с учётом точности Excel.",
         "",
         "| Артикул | Строка Skill / модуль | Коллекция | Сетка | Штук | Цена USD | Сумма USD | Дата | Формула Skill / модуль |",
         "| --- | --- | --- | --- | ---: | ---: | ---: | --- | --- |",
@@ -149,7 +151,10 @@ def verify(input_dir, output_dir):
     lines.extend(
         [
             "",
-            f"Сохранены все {len(preserved_formulas)} исходных формул. Фильтр расширен до A2:AQ195, закрепление A3 и печать сохранены.",
+            (
+                f"Сохранены все {len(preserved_formulas)} исходных формул. "
+                f"Фильтр расширен до {case['autofilter']}, закрепление A3 и печать сохранены."
+            ),
         ]
     )
     (output_dir / "regression.md").write_text("\n".join(lines) + "\n", encoding="utf-8")

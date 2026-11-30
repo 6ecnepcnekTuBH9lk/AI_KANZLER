@@ -81,14 +81,28 @@ it.each([["Поставки"], ["Поставщики"]])(
   },
 );
 
-it("открывает один инструмент KPI запаса и показывает запланированные", () => {
+it("открывает пять инструментов KPI запаса", () => {
   render(<StockKpiPage />);
   expect(screen.queryByText("Частично реализован")).not.toBeInTheDocument();
-  const open = screen.getByRole("link", { name: "Открыть" });
+  const [open, seasonal, corporate, tim, aged] = screen.getAllByRole("link", {
+    name: "Открыть",
+  });
   expect(open).toHaveAttribute("href", "#/modules/stock_kpi/delivery_gmroi");
   const arrow = open.querySelector(".anticon-arrow-right");
   expect(arrow?.previousSibling?.textContent?.trim()).toBe("Открыть");
-  expect(screen.getAllByText("Запланировано")).toHaveLength(4);
+  expect(seasonal).toHaveAttribute(
+    "href",
+    "#/modules/stock_kpi/seasonal_gmroi",
+  );
+  expect(corporate).toHaveAttribute(
+    "href",
+    "#/modules/stock_kpi/corporate_gmroi",
+  );
+  expect(tim).toHaveAttribute("href", "#/modules/stock_kpi/inventory_months");
+  expect(aged).toHaveAttribute("href", "#/modules/stock_kpi/aged_stock");
+  expect(
+    screen.getByRole("heading", { name: "Доля старого запаса" }),
+  ).toBeInTheDocument();
 });
 
 it("показывает недоступный источник и оставляет отчёты отключёнными", async () => {

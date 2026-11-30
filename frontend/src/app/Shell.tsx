@@ -10,7 +10,7 @@ import {
 } from "@ant-design/icons";
 import {
   moduleEntryHref,
-  modules,
+  entryModules,
   stockKpiRoute,
   type ModuleId,
 } from "../config/modules";
@@ -72,12 +72,12 @@ export function Shell({
       className="navigation"
     >
       {navLink("/", "Главная", <AppstoreOutlined />)}
-      {[...new Set(modules.map((m) => m.department))].map((department) => (
+      {[...new Set(entryModules.map((m) => m.department))].map((department) => (
         <div className="nav-group" key={department}>
           <div className={compact ? "sr-only" : "nav-group-label"}>
             {department}
           </div>
-          {modules
+          {entryModules
             .filter((m) => m.department === department)
             .map((m) => (
               <div key={m.id}>

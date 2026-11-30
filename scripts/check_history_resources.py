@@ -11,7 +11,14 @@ from app.modules.merchandise.history import DEFAULT_DIRECTORY, REQUIRED_FILES, r
 
 
 def main():
-    manifest = json.loads((ROOT / "docs/RESOURCE_MANIFEST.json").read_text(encoding="utf-8"))
+    path = ROOT / "docs/RESOURCE_MANIFEST.json"
+    if not path.is_file():
+        print(
+            "Для проверки исторических книг требуется локальный манифест docs/RESOURCE_MANIFEST.json.",
+            file=sys.stderr,
+        )
+        return 1
+    manifest = json.loads(path.read_text(encoding="utf-8"))
     directory = resource_directory()
     print(f"Каталог исторических книг: {directory}")
     errors = []

@@ -3,7 +3,7 @@ import { Button, Card } from "antd";
 import { PageHeader } from "../app/PageHeader";
 import { OpenModuleButton } from "../app/OpenModuleButton";
 import {
-  modules,
+  entryModules,
   moduleEntryHref,
   departments,
   type ModuleId,
@@ -27,7 +27,7 @@ export function HomePage({
           Доступные инструменты
         </h2>
         <div className="module-grid">
-          {modules.map((module) => (
+          {entryModules.map((module) => (
             <Card key={module.id} className="module-card">
               <div className="module-icon" aria-hidden="true">
                 <module.icon />

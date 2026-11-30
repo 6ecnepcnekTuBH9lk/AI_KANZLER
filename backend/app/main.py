@@ -24,8 +24,19 @@ from app.modules.shipment_documents.router import router as shipment_documents_r
 from app.modules.shipment_documents.service import run as shipment_documents_run
 from app.modules.shipment_schedule.router import router as shipment_schedule_router
 from app.modules.shipment_schedule.service import run as shipment_schedule_run
+from app.modules.stock_kpi.aged_stock.operations import MODULE as AGED_STOCK
+from app.modules.stock_kpi.aged_stock.router import router as aged_stock_router
+from app.modules.stock_kpi.aged_stock.service import run as aged_stock_run
+from app.modules.stock_kpi.corporate_gmroi.operations import MODULE as CORPORATE_GMROI
+from app.modules.stock_kpi.corporate_gmroi.router import router as corporate_gmroi_router
+from app.modules.stock_kpi.corporate_gmroi.service import run as corporate_gmroi_run
 from app.modules.stock_kpi.delivery_gmroi.router import router as gmroi_router
 from app.modules.stock_kpi.delivery_gmroi.service import run as gmroi_run
+from app.modules.stock_kpi.inventory_months.operations import MODULE as INVENTORY_MONTHS
+from app.modules.stock_kpi.inventory_months.router import router as inventory_months_router
+from app.modules.stock_kpi.inventory_months.service import run as inventory_months_run
+from app.modules.stock_kpi.seasonal_gmroi.router import router as seasonal_gmroi_router
+from app.modules.stock_kpi.seasonal_gmroi.service import run as seasonal_gmroi_run
 from app.modules.tnved.router import router as tnved_router
 from app.modules.tnved.service import run as tnved_run
 from app.shared.api import router as shared_router
@@ -45,6 +56,10 @@ def create_app(settings=None, services=None):
             "shipment_documents": shipment_documents_run,
             "order_invoice_reconciliation": order_invoice_run,
             "delivery_gmroi": gmroi_run,
+            "seasonal_gmroi": seasonal_gmroi_run,
+            CORPORATE_GMROI: corporate_gmroi_run,
+            AGED_STOCK: aged_stock_run,
+            INVENTORY_MONTHS: inventory_months_run,
         }
     )
 
@@ -117,6 +132,8 @@ def create_app(settings=None, services=None):
                 "График отгрузок",
                 "Проверка отгрузочных документов",
                 "Сверка заказов и инвойсов",
+                "GMROI поставок и партий",
+                "GMROI коллекций",
             ],
             "alta_source": "https://www.alta.ru/tnved/",
             "resources": [
@@ -129,6 +146,10 @@ def create_app(settings=None, services=None):
 
     app.include_router(shared_router)
     app.include_router(gmroi_router)
+    app.include_router(seasonal_gmroi_router)
+    app.include_router(corporate_gmroi_router)
+    app.include_router(inventory_months_router)
+    app.include_router(aged_stock_router)
     app.include_router(tnved_router)
     app.include_router(merchandise_router)
     app.include_router(certificates_router)

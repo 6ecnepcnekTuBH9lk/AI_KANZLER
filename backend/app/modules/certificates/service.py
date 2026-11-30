@@ -1,7 +1,6 @@
-from datetime import UTC, datetime, timedelta, timezone
-
 from app.modules.certificates import importers, reporting
 from app.modules.certificates.matching import CONFLICT, LIMITED, MISSING, REVIEW, Matcher
+from app.shared.export_names import export_name, report_day
 
 TITLE = "Сопоставление сертификатов"
 
@@ -28,8 +27,7 @@ def run(files, options, output_dir, progress, sessions=None):
         "missing": sum(row["status"] == MISSING for row in rows),
         "conflict": sum(row["status"] == CONFLICT for row in rows),
     }
-    today = datetime.now(UTC).astimezone(timezone(timedelta(hours=3))).date().isoformat()
-    name = f"Заказы_с_сертификатами_{today}.xlsx"
+    name = export_name(TITLE, report_day(), "xlsx")
     output_dir.mkdir(parents=True, exist_ok=True)
     path = output_dir / name
     progress(92, "Сохранение заказов и контрольного отчёта")

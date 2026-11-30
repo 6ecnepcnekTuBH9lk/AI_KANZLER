@@ -1,5 +1,4 @@
 from dataclasses import asdict
-from pathlib import Path
 
 from app.core.exceptions import InputError, IntegrityError, SourceUnavailable
 from app.modules.tnved.alta import AltaClient
@@ -8,6 +7,7 @@ from app.modules.tnved.comments import user_comment
 from app.modules.tnved.features import extract_features
 from app.modules.tnved.reporting import patch_workbook
 from app.shared.excel import norm, read_tables
+from app.shared.export_names import export_name, report_day
 from openpyxl.utils import get_column_letter
 
 
@@ -169,7 +169,7 @@ def run(files, options, output_dir, progress, sessions, client_factory=AltaClien
     if not items:
         raise InputError("В Excel не найдены товарные строки с наименованием.")
     output_dir.mkdir(parents=True, exist_ok=True)
-    output_name = Path(file.original_name).stem + "_с_кодами_ТНВЭД.xlsx"
+    output_name = export_name("Артикулы коллекции с кодами ТНВЭД", report_day(), "xlsx")
     path = output_dir / output_name
     progress(95, "Проверка сохранности Excel")
     patch_workbook(file.path, path, edits, added)

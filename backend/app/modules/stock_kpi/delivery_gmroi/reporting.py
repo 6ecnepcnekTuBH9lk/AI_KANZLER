@@ -1,19 +1,16 @@
 from datetime import datetime
 from decimal import Decimal
 
+from app.shared.excel_styles import NEUTRAL, heading, mark, text_font
+from app.shared.word_styles import style_document, style_table
 from docx import Document
-from docx.oxml import OxmlElement
-from docx.oxml.ns import qn
-from docx.shared import Cm, Pt, RGBColor
 from openpyxl import Workbook
-from openpyxl.styles import Alignment, Font, PatternFill
+from openpyxl.styles import Alignment
 from openpyxl.workbook.properties import CalcProperties
 
 from .analytics import KINDS, _format
 from .metrics import HORIZONS
 
-HEAD = "305496"
-HIGHLIGHT = "FFF2CC"
 DELIVERY_HEADERS = (
     "Тип",
     "Поставщик",
@@ -36,11 +33,8 @@ DELIVERY_HEADERS = (
     "GMROI 270",
     "GMROI на дату",
     "Код поставщика",
-    "Ключ",
-    "Группа поставщика",
 )
 DATA_HEADERS = (
-    "Ключ",
     "Тип",
     "Поставщик",
     "Код поставщика",
@@ -79,10 +73,9 @@ def write_row(sheet, row, values, *, source=False, highlights=(), percents=()):
         if isinstance(value, str) and (source or not value.startswith("=")):
             # A source string is never an executable spreadsheet formula.
             cell.data_type = "s"
-        color = "008000" if cell.data_type == "f" and "!" in value else "0000FF" if source else "000000"
-        cell.font = Font(name="Arial", size=10, color=color)
+        cell.font = text_font(10)
         if column in highlights:
-            cell.fill = PatternFill("solid", fgColor=HIGHLIGHT)
+            mark(cell, NEUTRAL)
         if column in percents:
             cell.number_format = "0.00%"
         elif isinstance(value, datetime):
@@ -95,15 +88,15 @@ def setup_sheet(sheet, row, headers, *, freeze="A"):
     write_row(sheet, row, headers)
     sheet.row_dimensions[row].height = 30
     for cell in sheet[row]:
-        cell.font = Font(name="Arial", size=10, bold=True, color="FFFFFF")
-        cell.fill = PatternFill("solid", fgColor=HEAD)
+        heading(cell, 10)
         cell.alignment = Alignment(vertical="center", wrap_text=True)
         sheet.column_dimensions[cell.column_letter].width = min(35, max(14, len(cell.value) * 0.8))
     sheet.freeze_panes = f"{freeze}{row + 1}"
+    sheet.sheet_view.showGridLines = True
 
 
 def write_data(sheet, deliveries):
-    setup_sheet(sheet, 1, DATA_HEADERS, freeze="F")
+    setup_sheet(sheet, 1, DATA_HEADERS, freeze="E")
     row = 2
     references = {}
     for delivery in deliveries:
@@ -112,7 +105,6 @@ def write_data(sheet, deliveries):
         for point in delivery.points:
             raw = point.raw
             source_values = (
-                delivery.id,
                 KINDS["nos" if raw.nos else "seasonal"],
                 raw.supplier,
                 raw.supplier_code,
@@ -129,30 +121,28 @@ def write_data(sheet, deliveries):
             write_row(
                 sheet,
                 row,
-                [None] * 12
+                [None] * 11
                 + [
-                    f"=K{row}-L{row}",
+                    f"=J{row}-K{row}",
                     raw.sold,
                     raw.received,
+                    f"=SUM(J{first}:J{row})",
                     f"=SUM(K{first}:K{row})",
-                    f"=SUM(L{first}:L{row})",
-                    f"=P{row}-Q{row}",
-                    f"=AVERAGE(I{first}:I{row})",
-                    None if raw.step == 0 else formula_ratio(f"R{row}", f"S{row}"),
-                    f"=SUM(N{first}:N{row})",
-                    formula_ratio(f"R{row}", f"P{row}"),
-                    formula_ratio(f"M{row}", f"K{row}"),
+                    f"=O{row}-P{row}",
+                    f"=AVERAGE(H{first}:H{row})",
+                    None if raw.step == 0 else formula_ratio(f"Q{row}", f"R{row}"),
+                    f"=SUM(M{first}:M{row})",
+                    formula_ratio(f"Q{row}", f"O{row}"),
+                    formula_ratio(f"L{row}", f"J{row}"),
                 ],
-                highlights=(20,),
-                percents=(22, 23),
+                highlights=(19,),
+                percents=(21, 22),
             )
-            for column in (14, 15):
-                sheet.cell(row, column).font = Font(name="Arial", size=10, color="0000FF")
             if point.full:
                 horizons[raw.days] = row
             row += 1
         references[delivery.id] = (first, row - 1, horizons)
-    sheet.auto_filter.ref = f"A1:W{max(1, row - 1)}"
+    sheet.auto_filter.ref = f"A1:V{max(1, row - 1)}"
     return references
 
 
@@ -161,7 +151,7 @@ def _link(column, row):
 
 
 def _horizon(row):
-    return f"=IF(COUNT('Данные'!T{row})=0,\"\",'Данные'!T{row})" if row else None
+    return f"=IF(COUNT('Данные'!S{row})=0,\"\",'Данные'!S{row})" if row else None
 
 
 def totals(row, kind, first, last):
@@ -209,11 +199,6 @@ def workbook(path, report, deliveries):
     header = len(context) + 1
     setup_sheet(overview, header, DELIVERY_HEADERS, freeze="D")
     index = write_data(source, deliveries)
-    supplier_groups = {
-        identifier: group
-        for group, supplier in enumerate(report["suppliers"], 1)
-        for identifier in supplier["delivery_ids"]
-    }
     types = report["summaries"]
     for row, delivery in enumerate(deliveries, header + 1):
         last = delivery.last.raw
@@ -230,16 +215,16 @@ def workbook(path, report, deliveries):
             row,
             [None] * 5
             + [
-                _link("H", last_row),
+                _link("G", last_row),
                 f"=ROWS('Данные'!A{first_row}:A{last_row})",
+                _link("O", last_row),
                 _link("P", last_row),
                 _link("Q", last_row),
-                _link("R", last_row),
                 formula_ratio(f"J{row}", f"H{row}"),
-                _link("S", last_row),
-                _link("J", last_row),
+                _link("R", last_row),
                 _link("I", last_row),
-                _link("U", last_row),
+                _link("H", last_row),
+                _link("T", last_row),
                 formula_ratio(f"O{row}", f"E{row}"),
                 *(_horizon(horizons.get(day)) for day in HORIZONS),
                 _horizon(last_row),
@@ -250,12 +235,11 @@ def workbook(path, report, deliveries):
         write_row(
             overview,
             row,
-            [None] * 20 + [last.supplier_code, delivery.id, supplier_groups[delivery.id]],
+            [None] * 20 + [last.supplier_code],
             source=True,
         )
     last_row = header + len(deliveries)
-    overview.auto_filter.ref = f"A{header}:V{last_row}"
-    overview.column_dimensions["W"].hidden = True
+    overview.auto_filter.ref = f"A{header}:U{last_row}"
     for row, kind in enumerate(types, last_row + 1):
         write_row(
             overview,
@@ -269,9 +253,10 @@ def workbook(path, report, deliveries):
             ]
             if deliveries
             else [f"Итого {KINDS[kind]}", None, None, None, 0],
-            highlights=(20,),
             percents=(11, 16),
         )
+        for column in range(1, len(DELIVERY_HEADERS) + 1):
+            heading(overview.cell(row, column), 10)
     for row, warning in enumerate(report["warnings"], last_row + len(types) + 2):
         write_row(overview, row, [warning["number"], warning["step"], warning["message"]], source=True)
     write_dynamic(dynamic, source.max_row, types)
@@ -305,7 +290,7 @@ def write_dynamic(sheet, source_end, types):
     row = 2
     for day in range(30, 361, 30):
         for kind in types:
-            conditions = f"{source('B')},A{row},{source('H')},B{row},{source('F')},B{row}/30"
+            conditions = f"{source('A')},A{row},{source('G')},B{row},{source('E')},B{row}/30"
 
             def total(column, conditions=conditions):
                 return f"=SUMIFS({source(column)},{conditions})"
@@ -317,13 +302,13 @@ def write_dynamic(sheet, source_end, types):
                     KINDS[kind],
                     day,
                     f"=COUNTIFS({conditions})",
+                    total("Q"),
                     total("R"),
-                    total("S"),
                     formula_ratio(f"D{row}", f"E{row}"),
-                    total("P"),
+                    total("O"),
                     formula_ratio(f"D{row}", f"G{row}"),
-                    total("K"),
-                    total("M"),
+                    total("J"),
+                    total("L"),
                     formula_ratio(f"J{row}", f"I{row}"),
                 ],
                 highlights=(6,),
@@ -340,7 +325,7 @@ def write_suppliers(sheet, suppliers, first, last):
         (
             "Тип",
             "Поставщик",
-            "Код",
+            "Код поставщика",
             "Поставок",
             "Поступило, ед.",
             "Выручка, тыс. руб.",
@@ -354,8 +339,11 @@ def write_suppliers(sheet, suppliers, first, last):
     for row, supplier in enumerate(suppliers, 2):
         write_row(sheet, row, [KINDS[supplier["kind"]], supplier["name"], supplier["code"]], source=True)
 
-        def total(column, group=row - 1):
-            return f"=SUMIF('Поставки'!W{first}:W{last},{group},'Поставки'!{column}{first}:{column}{last})"
+        def total(column, row=row):
+            def reference(letter):
+                return f"'Поставки'!${letter}${first}:${letter}${last}"
+
+            return f"=SUMPRODUCT(--EXACT({reference('A')},A{row}),--EXACT({reference('U')},C{row}),{reference(column)})"
 
         write_row(
             sheet,
@@ -379,39 +367,19 @@ def write_suppliers(sheet, suppliers, first, last):
     sheet.auto_filter.ref = f"A1:K{sheet.max_row}"
 
 
-def _document_table(document, headers, rows):
+def _document_table(document, headers, rows, *, widths=None):
     table = document.add_table(rows=1, cols=len(headers))
-    table.style = "Table Grid"
-    properties = table.rows[0]._tr.get_or_add_trPr()
-    properties.append(OxmlElement("w:tblHeader"))
     for cell, title in zip(table.rows[0].cells, headers, strict=True):
-        shading = OxmlElement("w:shd")
-        shading.set(qn("w:fill"), HEAD)
-        cell._tc.get_or_add_tcPr().append(shading)
-        run = cell.paragraphs[0].add_run(title)
-        run.bold, run.font.color.rgb = True, RGBColor.from_string("FFFFFF")
+        cell.text = title
     for values in rows:
-        row = table.add_row()
-        row._tr.get_or_add_trPr().append(OxmlElement("w:cantSplit"))
-        for cell, text in zip(row.cells, values, strict=True):
+        for cell, text in zip(table.add_row().cells, values, strict=True):
             cell.text = text
+    style_table(table, widths=widths)
 
 
 def word(path, report, excel_name=None):
     document = Document()
-    section = document.sections[0]
-    section.page_width, section.page_height = Cm(21), Cm(29.7)
-    section.left_margin = section.right_margin = Cm(1.7)
-    section.top_margin = section.bottom_margin = Cm(1.7)
-    for name in ("Normal", "Title", "Heading 1", "Heading 2", "List Bullet"):
-        document.styles[name].font.name = "Arial"
-    document.styles["Normal"].font.size = Pt(10)
-    document.styles["Normal"].paragraph_format.space_after = Pt(5)
-    document.styles["Heading 1"].paragraph_format.space_before = Pt(14)
-    document.styles["Heading 2"].paragraph_format.space_before = Pt(8)
-    title_style = document.styles["Title"].element
-    for border in title_style.xpath("./w:pPr/w:pBdr"):
-        border.getparent().remove(border)
+    style_document(document)
     season = report["season"]
     document.core_properties.title = "GMROI поставок и партий"
     document.add_heading("GMROI поставок и партий", 0)
@@ -452,6 +420,7 @@ def word(path, report, excel_name=None):
             )
             for kind, item in report["summaries"].items()
         ],
+        widths=(1.8, 1.85, 2.13, 1.9, 1.95, 1.75, 1.95, 1.95, 1.72),
     )
     document.add_heading("Динамика по полным горизонтам", 1)
     _document_table(

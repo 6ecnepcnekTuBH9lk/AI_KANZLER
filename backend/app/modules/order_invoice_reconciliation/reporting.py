@@ -1,9 +1,11 @@
 from datetime import date
 
 from app.core.exceptions import IntegrityError
-from app.modules.order_invoice_reconciliation.matching import LABELS
+from app.modules.order_invoice_reconciliation.matching import LABELS, TITLE
+from app.shared.excel_styles import ERROR, SUCCESS, WARNING, heading, mark, text_font
+from app.shared.export_names import export_name
 from openpyxl import Workbook, load_workbook
-from openpyxl.styles import Alignment, Font, PatternFill
+from openpyxl.styles import Alignment
 from openpyxl.utils import get_column_letter
 
 SHEETS = (
@@ -40,7 +42,7 @@ DATE_FIELDS = {"ship_order", "ship_invoice", "ready_order", "ready_invoice"}
 
 
 def filename(lang, day):
-    return f"Сверка_заказов_и_инвойсов_{'RU' if lang == 'ru' else 'ENG'}_{day}.xlsx"
+    return export_name(TITLE, day, "xlsx", language=lang)
 
 
 def labels(row, lang):
@@ -53,6 +55,7 @@ def table(sheet, fields, rows):
         sheet.append(values)
         for col, (key, _, _) in enumerate(fields, 1):
             cell = sheet.cell(sheet.max_row, col)
+            cell.font = text_font()
             if isinstance(cell.value, str):
                 cell.data_type = "s"
                 cell.alignment = Alignment(vertical="center", wrap_text=True)
@@ -73,21 +76,18 @@ def table(sheet, fields, rows):
                 and cell.value > 0
             )
             if adverse:
-                cell.fill = PatternFill("solid", fgColor="F8E3DF")
+                mark(cell, ERROR)
             elif key == "status":
-                cell.fill = PatternFill(
-                    "solid", fgColor="E8F1E7" if cell.value in LABELS["match"] else "FFF1C9"
-                )
+                mark(cell, SUCCESS if cell.value in LABELS["match"] else WARNING)
     for cell in sheet[1]:
-        cell.font = Font(bold=True, color="FFFFFF")
-        cell.fill = PatternFill("solid", fgColor="37342E")
+        heading(cell)
         cell.alignment = Alignment(wrap_text=True, vertical="center")
     for col, (_, _, width) in enumerate(fields, 1):
         sheet.column_dimensions[get_column_letter(col)].width = width
     sheet.row_dimensions[1].height = 33
     sheet.freeze_panes = "A2"
     sheet.auto_filter.ref = f"A1:{get_column_letter(len(fields))}{sheet.max_row}"
-    sheet.sheet_view.showGridLines = False
+    sheet.sheet_view.showGridLines = True
 
 
 def export(folder, plan, day):

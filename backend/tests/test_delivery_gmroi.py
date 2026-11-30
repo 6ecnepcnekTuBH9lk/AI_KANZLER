@@ -265,13 +265,17 @@ def test_api_immutable_reports_and_history(tmp_path):
     assert (directory / "source.json").read_bytes() == raw
     book = load_workbook(directory / "report.xlsx")
     assert book.sheetnames == ["Поставки", "Данные", "Динамика", "По поставщикам"]
-    assert book["Данные"]["D2"].value == "00001"
-    assert book["Данные"]["T2"].value is None
+    assert book["Данные"]["C2"].value == "00001"
+    assert book["Данные"]["S2"].value is None
+    assert book["Поставки"].max_column == 21
+    assert book["Данные"]["A1"].value == "Тип"
+    assert "SUMPRODUCT(--EXACT(" in book["По поставщикам"]["E2"].value
     assert book["Поставки"]["T9"].data_type == "f"
     assert book.calculation.fullCalcOnLoad
     assert "GMROI - накопленная валовая прибыль" in book["Поставки"]["A3"].value
     assert "—" not in book["Поставки"]["A3"].value
     document = Document(directory / "report.docx")
+    assert not document.inline_shapes
     assert document.tables[0].rows[1].cells[-1].text == "2,00"
     assert any(p.text.startswith("Excel - ") for p in document.paragraphs)
     assert sum("Источник broken.json:" in p.text for p in document.paragraphs) == 1

@@ -269,6 +269,7 @@ def test_export_preserves_native_structures_and_formulas(books, tmp_path):
     assert sheet["A20"].value == "Служебные данные" and wb["Справка"]["A2"].value == "Не менять"
     assert sheet["A4"].value == "AW27" and sheet["A5"].value == "SS22"
     assert sheet["J4"].value == DATE and sheet["J4"].number_format == "dd.mm.yyyy"
+    assert sheet.column_dimensions["J"].width >= 13
     assert sheet["F4"].style_id == sheet["F3"].style_id and sheet["H4"].style_id == sheet["H3"].style_id
     assert sheet.row_dimensions[4].height == 24 and sheet.column_dimensions["F"].width == 23
     wb.close()

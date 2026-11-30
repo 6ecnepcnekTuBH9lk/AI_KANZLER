@@ -381,7 +381,7 @@ def test_multisheet_import_export_preserves_source(tmp_path):
         )
         assert out.row_dimensions[3].height == 28 and out.column_dimensions["D"].width == 24
         assert out["B3"].value == "RU DS-03"
-        assert out["B3"].fill.fgColor.rgb == "FFE2F0D9"
+        assert out["B3"].fill.fgColor.rgb == "FFD9EAD3"
         assert out["B4"].fill.fgColor.rgb == "FFFFF2CC"
         for row in ws:
             for cell in row:

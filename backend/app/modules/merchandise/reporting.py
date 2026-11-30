@@ -2,8 +2,9 @@ from datetime import date
 
 from app.core.exceptions import IntegrityError
 from app.modules.merchandise.presentation import UNIT_KEYS, display_units, group_quality
+from app.shared.excel_styles import heading, text_font
 from openpyxl import Workbook, load_workbook
-from openpyxl.styles import Alignment, Font, PatternFill
+from openpyxl.styles import Alignment
 from openpyxl.utils import get_column_letter
 
 # Shared presentation schema: web and XLSX render the same backend result.
@@ -280,7 +281,7 @@ def export(result, sections, path):
                 ws.column_dimensions[get_column_letter(ci)].width = 80 if key == "rule" else 20
             for ri in range(1, ws.max_row + 1):
                 c = ws.cell(ri, ci)
-                c.font = Font(name="Calibri", size=9, bold=ri == 1, color="FFFFFF" if ri == 1 else "172B4D")
+                c.font = text_font(9)
                 c.alignment = Alignment(
                     vertical="center",
                     horizontal="center"
@@ -291,9 +292,7 @@ def export(result, sections, path):
                     wrap_text=True,
                 )
                 if ri == 1:
-                    c.fill = PatternFill("solid", fgColor="24384B")
-                elif ri % 2 == 0:
-                    c.fill = PatternFill("solid", fgColor="F2F5F8")
+                    heading(c, 9)
                 if ri > 1:
                     c.number_format = (
                         "0.0%"
@@ -319,6 +318,8 @@ def export(result, sections, path):
                 ws.row_dimensions[ri].height = 36 if section in ("actions", "data-quality", "pricing") else 22
                 if section == "methodology":
                     ws.row_dimensions[ri].height = 48
+    for sheet in wb:
+        sheet.sheet_view.showGridLines = True
     wb.save(path)
     check = load_workbook(path, read_only=False, data_only=True)
     if check.sheetnames != list(SHEETS.values()):

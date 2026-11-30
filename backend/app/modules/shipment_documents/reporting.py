@@ -3,8 +3,9 @@
 from pathlib import Path
 
 from app.core.exceptions import IntegrityError
+from app.shared.excel_styles import ERROR, SUCCESS, WARNING, heading, mark, text_font
 from openpyxl import Workbook, load_workbook
-from openpyxl.styles import Alignment, Font, PatternFill
+from openpyxl.styles import Alignment
 from openpyxl.utils import get_column_letter
 
 FILENAMES = {lang: f"Проверка_документов_{lang.upper()}.xlsx" for lang in ("ru", "en")}
@@ -131,26 +132,19 @@ def table(sheet, header, rows, widths, *, numeric=(), statuses=()):
                 cell.data_type = "s"
             cell.alignment = Alignment(vertical="center", wrap_text=row_number == start or col not in numeric)
             if row_number == start:
-                cell.font = Font(name="Calibri", size=11, bold=True, color="FFFFFF")
-                cell.fill = PatternFill("solid", fgColor="37342E")
-            elif col in numeric:
-                cell.number_format = "#,##0;[Red]-#,##0;0"
+                heading(cell)
+            else:
+                cell.font = text_font()
+                if col in numeric:
+                    cell.number_format = "#,##0;-#,##0;0"
         if row_number > start and statuses:
             kind = statuses[row_number - start - 1]
             cell = sheet.cell(row_number, columns)
-            cell.fill = PatternFill(
-                "solid",
-                fgColor={
-                    "match": "E8F1E7",
-                    "mismatch": "F8E3DF",
-                    "incomplete": "FFF1C9",
-                    "missing": "FFF1C9",
-                }[kind],
-            )
+            mark(cell, {"match": SUCCESS, "mismatch": ERROR, "incomplete": WARNING, "missing": WARNING}[kind])
     sheet.row_dimensions[start].height = 32
     sheet.freeze_panes = f"A{start + 1}"
     sheet.auto_filter.ref = f"A{start}:{get_column_letter(columns)}{start + len(rows)}"
-    sheet.sheet_view.showGridLines = False
+    sheet.sheet_view.showGridLines = True
     for col, width in enumerate(widths, 1):
         sheet.column_dimensions[get_column_letter(col)].width = width
     return start
@@ -186,7 +180,7 @@ def export_one(path, lang, summary, sections, sources, checked_at):
     by_size = book.create_sheet("По размерам" if russian else "By Size")
     issues = book.create_sheet("Отклонения" if russian else "Discrepancies")
     first.append(["Проверка отгрузочных документов" if russian else "Shipment documents check"])
-    first["A1"].font = Font(name="Calibri", size=15, bold=True)
+    first["A1"].font = text_font(12, bold=True)
     first.merge_cells("A1:H1")
     first.append(["Дата и время" if russian else "Date and time", checked_at.isoformat(timespec="seconds")])
     for role, file in sources.items():
@@ -226,9 +220,9 @@ def export_one(path, lang, summary, sections, sources, checked_at):
     a, b, c = (summary["totals"][role] for role in SOURCES)
     first.append(["Итого" if russian else "Total", None, a, b, c, a - b, a - c])
     for col in range(1, 9):
-        first.cell(first.max_row, col).font = Font(bold=True)
+        heading(first.cell(first.max_row, col))
         if 3 <= col <= 7:
-            first.cell(first.max_row, col).number_format = "#,##0;[Red]-#,##0;0"
+            first.cell(first.max_row, col).number_format = "#,##0;-#,##0;0"
     metrics = (
         ("articles", "Проверено артикулов", "Styles checked"),
         ("size_pairs", "Проверено сочетаний размеров", "Style and size pairs checked"),

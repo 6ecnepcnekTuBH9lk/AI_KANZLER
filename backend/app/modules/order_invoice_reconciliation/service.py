@@ -1,10 +1,9 @@
 import json
 from hashlib import file_digest
-from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from app.core.exceptions import InputError
 from app.modules.order_invoice_reconciliation import matching, reporting
-from app.shared.models import now
+from app.shared.export_names import report_day
 
 MODULE = "order_invoice_reconciliation"
 TITLE = matching.TITLE
@@ -48,11 +47,7 @@ def run(files, options, folder, progress, sessions=None):
     if not plan["ready"]:
         raise InputError("Сначала разрешите вопросы предварительной сверки.")
     progress(75, "Запись отчётов RU и EN")
-    try:
-        day = now().astimezone(ZoneInfo("Europe/Moscow")).date().isoformat()
-    except ZoneInfoNotFoundError:
-        day = now().date().isoformat()
-    reports = reporting.export(folder, plan, day)
+    reports = reporting.export(folder, plan, report_day())
     verify_sources(files)
     (folder / "audit.json").write_text(
         json.dumps(

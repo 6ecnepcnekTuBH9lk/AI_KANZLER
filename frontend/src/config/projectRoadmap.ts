@@ -38,11 +38,7 @@ function group(department: Department, entries: Entry[]) {
       priority,
       moduleId,
       status:
-        id === "stock-kpi"
-          ? ("Частично реализован" as const)
-          : moduleId
-            ? ("Работает" as const)
-            : ("Планируется" as const),
+        (moduleId ? "Работает" : "Планируется") as (typeof projectStatuses)[number],
     }),
   );
 }

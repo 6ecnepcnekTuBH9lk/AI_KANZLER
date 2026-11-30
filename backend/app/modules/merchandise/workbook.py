@@ -10,7 +10,21 @@ from zipfile import ZipFile
 
 from app.core.exceptions import IntegrityError
 from app.modules.merchandise.metrics import ratio
+from app.shared.excel_styles import (
+    BLACK,
+    ERROR,
+    HEADER,
+    NEUTRAL,
+    SUCCESS,
+    WARNING,
+    conditional_fill,
+    heading,
+    mark,
+    plain_number_format,
+)
 from openpyxl import load_workbook
+from openpyxl.styles import PatternFill
+from openpyxl.styles.colors import Color
 from openpyxl.utils import column_index_from_string, get_column_letter
 from openpyxl.worksheet.cell_range import CellRange
 
@@ -246,6 +260,77 @@ def weekly_table(sheet, row, data, fixed_keys, control, season_year, original_we
         reference = highlighted if day + timedelta(days=6) == control else normal
         week_styles[idx] = (sheet.cell(row, reference)._style, sheet.cell(row + 1, reference)._style)
     replace_layout(sheet, row, headers, values, mapping, code_style, week_styles=week_styles)
+
+
+# Colors in the approved report template. The yellow static fill marks the
+# control week, while yellow in a conditional rule marks an actual warning.
+_TEMPLATE_HIGHLIGHTS = {
+    "17365D": HEADER,
+    "2F5597": HEADER,
+    "D9EAF7": NEUTRAL,
+    "FFF2CC": NEUTRAL,
+}
+_CONDITIONAL_COLORS = {
+    "F8696B": ERROR,
+    "FFEB84": WARNING,
+    "63BE7B": SUCCESS,
+    "C6EFCE": SUCCESS,
+    "E2F0D9": SUCCESS,
+    "FFF2CC": WARNING,
+    "F4CCCC": ERROR,
+    "E7E6E6": NEUTRAL,
+}
+
+
+def _conditional_color(color):
+    if color.type == "rgb":
+        shade = _CONDITIONAL_COLORS.get(color.rgb[-6:])
+        if shade:
+            return Color(rgb=f"FF{shade}")
+    return color
+
+
+def style_report_sheet(sheet):
+    sheet.sheet_view.showGridLines = True
+    fonts = {}
+    # Include styled blank cells without expanding sparse worksheets.
+    for cell in sheet._cells.values():
+        font_id = cell._style.fontId if cell._style else 0
+        if font_id not in fonts:
+            font = copy(cell.font)
+            font.color = f"FF{BLACK}"
+            fonts[font_id] = font
+        cell.font = fonts[font_id]
+        cell.number_format = plain_number_format(cell.number_format)
+        if cell.fill.patternType == "solid" and cell.fill.fgColor.type == "rgb":
+            original = cell.fill.fgColor.rgb[-6:]
+            if original == "FFFFFF":
+                cell.fill = PatternFill()
+            elif original in _TEMPLATE_HIGHLIGHTS:
+                shade = _TEMPLATE_HIGHLIGHTS[original]
+                if shade == HEADER:
+                    heading(cell, size=cell.font.sz)
+                else:
+                    mark(cell, shade)
+
+    for formatting in sheet.conditional_formatting:
+        for rule in sheet.conditional_formatting[formatting]:
+            if rule.colorScale:
+                rule.colorScale.color = [_conditional_color(color) for color in rule.colorScale.color]
+            if rule.dxf:
+                # A differential style can be shared by several rules.
+                dxf = copy(rule.dxf)
+                if dxf.numFmt:
+                    dxf.numFmt.formatCode = plain_number_format(dxf.numFmt.formatCode)
+                if dxf.font and dxf.font.color is not None:
+                    dxf.font.color = f"FF{BLACK}"
+                if dxf.fill and dxf.fill.patternType in (None, "solid"):
+                    color = dxf.fill.fgColor if dxf.fill.patternType == "solid" else dxf.fill.bgColor
+                    if color.type == "rgb" and color.rgb[-6:] not in {"000000", "FFFFFF"}:
+                        dxf.fill = conditional_fill(_conditional_color(color).rgb[-6:])
+                    else:
+                        dxf.fill.bgColor = _conditional_color(dxf.fill.bgColor)
+                rule.dxf = dxf
 
 
 def export(template, result, sections, path):
@@ -526,6 +611,7 @@ def export(template, result, sections, path):
             for cell in (sheet["A1"],):
                 if isinstance(cell.value, str):
                     set_cell(cell, cell.value.replace(old_week, week))
+            style_report_sheet(sheet)
         book.save(path)
     finally:
         book.close()

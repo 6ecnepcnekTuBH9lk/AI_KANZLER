@@ -18,6 +18,7 @@ from app.modules.merchandise import (
     workbook,
 )
 from app.shared.excel import norm
+from app.shared.export_names import export_name, report_day
 
 
 def run(files, options, output_dir, progress, sessions=None):
@@ -560,9 +561,7 @@ def run(files, options, output_dir, progress, sessions=None):
             input_sha256={role: f.sha256 for role, (f, _) in roles.items()},
             wb_summary=aggregate([row for row in sections["articles"] if row["channel"] == "WB"]),
         )
-        output_name = f"KANZLER_{week}_{cutoff:%d.%m.%Y}_ИСПРАВЛЕНО_PLAN_ИЗ_МЕСЯЦЕВ.xlsx"
-    else:
-        output_name = f"KANZLER_Контроль_ассортимента_{control.isoformat()}.xlsx"
+    output_name = export_name("Анализ продаж", report_day(), "xlsx")
     path = output_dir / output_name
     progress(92, "Формирование и проверка Excel")
     if revised:

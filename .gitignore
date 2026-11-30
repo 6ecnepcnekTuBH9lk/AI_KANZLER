@@ -60,6 +60,7 @@ data/database/
 /docs/source-review/
 /docs/ACCEPTANCE.md
 /docs/MERCHANDISE_FOLLOWUP_REPORT.md
+/docs/RESOURCE_MANIFEST.json
 /backend/tests/fixtures/merchandise/
 /backend/tests/fixtures/tnved/baseline.json
 /backend/tests/fixtures/tnved/expected.json
@@ -110,5 +111,13 @@ bridge.json
 *.skill
 /data/exchange/
 GMROI_Поставки_Партии/
+GMROI_Коллекций/
+*.bsl
+*.cfe
+*.epf
+*.erf
+GMROI.json
+TIM.json
+Aged_Stock.json
 Весна-Лето *.json
 Осень-Зима *.json

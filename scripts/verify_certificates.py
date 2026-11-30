@@ -41,7 +41,10 @@ def validate_package(source, target, rows):
         for name in original.namelist():
             if name not in allowed:
                 assert original.read(name) == result.read(name), name
-        for name, appendable in (("xl/styles.xml", {"fills", "cellXfs"}), ("xl/workbook.xml", {"sheets"})):
+        for name, appendable in (
+            ("xl/styles.xml", {"fonts", "fills", "cellXfs"}),
+            ("xl/workbook.xml", {"sheets"}),
+        ):
             before, after = (parse(package.read(name)) for package in (original, result))
             assert tuple(node.tag for node in before) == tuple(node.tag for node in after)
             for prior, current in zip(before, after, strict=True):

@@ -8,6 +8,7 @@ from zipfile import ZIP_DEFLATED, ZipFile
 
 from app.core.exceptions import IntegrityError
 from app.modules.certificates.matching import CONFLICT, MISSING, REVIEW
+from app.shared.excel_styles import BLACK, ERROR, HEADER, SUCCESS, WARNING
 from lxml import etree
 from openpyxl.utils.cell import column_index_from_string, coordinate_from_string, get_column_letter
 
@@ -50,8 +51,39 @@ class Palette:
     def __init__(self, styles):
         self.xfs = styles.find(tag("cellXfs"))
         self.fills = styles.find(tag("fills"))
+        self.fonts = styles.find(tag("fonts"))
         self.variants = {}
         self.fill_ids = {}
+
+    def audit_styles(self):
+        for bold in (False, True):
+            font_id = str(len(self.fonts))
+            font = element(self.fonts, "font")
+            if bold:
+                element(font, "b")
+            element(font, "sz", val="11")
+            element(font, "color", rgb=f"FF{BLACK}")
+            element(font, "name", val="Calibri")
+            xf_id = str(len(self.xfs))
+            element(
+                self.xfs,
+                "xf",
+                numFmtId="0",
+                fontId=font_id,
+                fillId="0",
+                borderId="0",
+                xfId="0",
+                applyFont="1",
+                applyFill="1",
+            )
+            if bold:
+                xf_id = self.style(xf_id, f"FF{HEADER}")
+                xf = self.xfs[int(xf_id)]
+                xf.set("applyAlignment", "1")
+                element(xf, "alignment", vertical="center", wrapText="1")
+            yield xf_id
+        self.fonts.set("count", str(len(self.fonts)))
+        self.xfs.set("count", str(len(self.xfs)))
 
     def style(self, index, color):
         key = (index, color)
@@ -93,9 +125,9 @@ def patch_cells(root, updates, palette):
             if cell.find(tag("f")) is not None:
                 raise IntegrityError("Формула в колонке сертификата не может быть перезаписана.")
             value_to_cell(cell, str(update["final"]))
-            color = "FFE2F0D9"
+            color = f"FF{SUCCESS}"
         elif status in {REVIEW, MISSING, CONFLICT}:
-            color = "FFFCE1DF" if status == CONFLICT else "FFFFF2CC"
+            color = f"FF{ERROR if status == CONFLICT else WARNING}"
         else:
             continue
         cell.set("s", palette.style(cell.get("s", "0"), color))
@@ -156,7 +188,7 @@ def audit_refs(result):
 def audit_sheet(rows, counts, palette):
     root = etree.Element(tag("worksheet"), nsmap={None: NS})
     views = element(root, "sheetViews")
-    view = element(views, "sheetView", workbookViewId="0")
+    view = element(views, "sheetView", workbookViewId="0", showGridLines="1")
     element(view, "pane", ySplit="11", topLeftCell="A12", activePane="bottomLeft", state="frozen")
     cols = element(root, "cols")
     widths = (15, 10, 22, 16, 24, 28, 32, 32, 29, 31, 64, 26, 34, 48, 19, 17, 23)
@@ -164,20 +196,23 @@ def audit_sheet(rows, counts, palette):
         element(cols, "col", min=str(i), max=str(i), width=str(width), customWidth="1")
     data = element(root, "sheetData")
 
-    def append(ri, values, style=None):
+    body, header = palette.audit_styles()
+
+    def append(ri, values, style=body):
         line = element(data, "row", r=str(ri))
         for ci, value in enumerate(values, 1):
             if value is not None:
                 cell = element(line, "c", r=f"{get_column_letter(ci)}{ri}")
-                if style is not None:
-                    cell.set("s", style)
+                cell.set("s", style)
                 value_to_cell(cell, value)
 
     append(1, (SHEET,))
     for i, (key, label) in enumerate(COUNTERS.items(), 2):
         append(i, (label, None, None, counts[key]))
     append(10, ("Сверка по загруженному внутреннему реестру. Официальный статус документа не проверяется.",))
-    append(11, HEADERS, palette.style("0", "FFEEEAE3"))
+    append(11, HEADERS, header)
+    data[-1].set("ht", "30")
+    data[-1].set("customHeight", "1")
     for i, r in enumerate(rows, 12):
         append(
             i,

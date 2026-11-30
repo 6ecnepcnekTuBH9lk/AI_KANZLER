@@ -1,6 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Alert, Button, Space, Upload, type UploadFile } from "antd";
-import { DownloadOutlined } from "@ant-design/icons";
 import { VedFilePicker, VedUploadPanel } from "../app/VedUploadPanel";
 import { OperationStatusBar } from "../app/OperationStatusBar";
 import { api, format, type Job } from "../api";
@@ -118,28 +117,9 @@ export function MerchandiseInputs({
   return (
     <>
       <VedUploadPanel
-        className="merchandise-upload"
+        className="ved-upload-rows merchandise-upload"
         description="Сохраните справочники один раз. Для каждого анализа выберите четыре актуальных файла Excel."
-        downloadActions={
-          <div className="merchandise-upload-actions">
-            <Button
-              type="primary"
-              disabled={disabled || busy || !referencesReady || !ready}
-              loading={pending === "run"}
-              onClick={() => void start()}
-            >
-              Запустить анализ
-            </Button>
-            <Button
-              type="primary"
-              href={exportHref}
-              disabled={!exportHref}
-              icon={<DownloadOutlined aria-hidden="true" />}
-            >
-              Скачать Excel
-            </Button>
-          </div>
-        }
+        downloadHref={exportHref}
         additional={
           <>
             {clarification}
@@ -207,30 +187,40 @@ export function MerchandiseInputs({
           </>
         }
       >
-        {inputs.map((label, index) => (
-          <VedFilePicker
-            key={label}
-            label={label}
-            placeholder="Файл не выбран"
-            name={selected[index]?.name}
-            disabled={disabled || busy}
-            onRemove={() =>
-              setSelected((current) =>
-                inputs.map((_, i) => (i === index ? undefined : current[i])),
-              )
-            }
-            upload={{
-              beforeUpload: () => false,
-              fileList: selected[index] ? [selected[index]!] : [],
-              onChange: ({ fileList }) =>
+        <div className="ved-file-rows">
+          {inputs.map((label, index) => (
+            <VedFilePicker
+              key={label}
+              label={label}
+              placeholder="Файл не выбран"
+              name={selected[index]?.name}
+              disabled={disabled || busy}
+              onRemove={() =>
                 setSelected((current) =>
-                  inputs.map((_, i) =>
-                    i === index ? fileList[0] : current[i],
+                  inputs.map((_, i) => (i === index ? undefined : current[i])),
+                )
+              }
+              upload={{
+                beforeUpload: () => false,
+                fileList: selected[index] ? [selected[index]!] : [],
+                onChange: ({ fileList }) =>
+                  setSelected((current) =>
+                    inputs.map((_, i) =>
+                      i === index ? fileList[0] : current[i],
+                    ),
                   ),
-                ),
-            }}
-          />
-        ))}
+              }}
+            />
+          ))}
+        </div>
+        <Button
+          type="primary"
+          disabled={disabled || busy || !referencesReady || !ready}
+          loading={pending === "run"}
+          onClick={() => void start()}
+        >
+          Запустить анализ
+        </Button>
       </VedUploadPanel>
       <OperationStatusBar
         job={job && { ...job, message: salesText(job.message) }}

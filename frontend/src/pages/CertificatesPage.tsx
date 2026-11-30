@@ -367,11 +367,14 @@ export function CertificatesPage({ definition, jobId, onCreated }: Props) {
         description={definition.description}
       />
       <VedUploadPanel
+        className="ved-upload-rows"
         description="Для каждого запуска выберите заказы и актуальный реестр. Проверка выполняется по этим файлам."
         downloadHref={downloadHref}
       >
-        {input("Выбрать заказы", "Заказы не выбраны", orders, setOrders)}
-        {input("Выбрать реестр", "Реестр не выбран", registry, setRegistry)}
+        <div className="ved-file-rows">
+          {input("Выбрать заказы", "Заказы не выбраны", orders, setOrders)}
+          {input("Выбрать реестр", "Реестр не выбран", registry, setRegistry)}
+        </div>
         <Button
           type="primary"
           loading={busy}

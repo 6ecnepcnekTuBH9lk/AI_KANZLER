@@ -1,8 +1,8 @@
-import re
 from hashlib import sha256
 
 from app.core.exceptions import InputError
 from app.shared.exchange import ExchangeError, Snapshot
+from app.shared.export_names import export_name, report_day
 from fastapi.encoders import jsonable_encoder
 
 from .analytics import analyze
@@ -29,11 +29,10 @@ def run(files, options, out_dir, progress, sessions):
     deliveries, report = analyze(
         season, options["kind"], options["suppliers"], source_issues=options.get("source_issues", ())
     )
-    stem = re.sub(r"[^\w .()-]+", "_", season.export.season)[:100].strip(" .") or "Сезон"
-    name = f"GMROI_поставок_{stem}_{season.export.calculated:%d.%m.%Y}"
+    day = report_day()
     progress(50, "Формируем отчёты")
     selected = FORMATS if options["format"] == "both" else {options["format"]}
-    reports = {ext: f"{name}.{ext}" for ext in sorted(selected)}
+    reports = {ext: export_name(REPORT_TITLE, day, ext) for ext in sorted(selected)}
     if "xlsx" in reports:
         workbook(out_dir / "report.xlsx", report, deliveries)
     if "docx" in reports:

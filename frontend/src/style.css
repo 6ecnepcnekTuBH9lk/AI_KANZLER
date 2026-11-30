@@ -471,43 +471,52 @@ input:focus-visible {
   grid-column: 3;
   grid-row: 1 / span 2;
 }
-.merchandise-upload .ant-card-body {
+.ved-upload-rows .ant-card-body {
   container-type: inline-size;
 }
-.merchandise-upload .ved-toolbar {
+.ved-upload-rows .ved-toolbar {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
+  grid-template-columns: minmax(0, 1fr) max-content;
 }
-.merchandise-upload .ved-toolbar-main {
+.ved-upload-rows .ved-toolbar-main {
+  flex-wrap: nowrap;
+  gap: 12px;
+}
+.ved-upload-rows .ved-toolbar-main > .ant-btn {
+  flex-shrink: 0;
+}
+.ved-file-rows {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  align-items: stretch;
+  grid-template-columns: minmax(0, var(--ved-picker-width, 12.75rem)) minmax(0, 17rem);
   gap: 8px 12px;
+  min-width: 0;
 }
-.merchandise-upload .ved-file-picker {
+.ved-file-rows .ved-file-picker {
   display: grid;
-  grid-row: span 2;
-  grid-template-rows: subgrid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  align-items: center;
   width: auto;
   min-width: 0;
 }
-.merchandise-upload .ved-file-picker .ant-upload .ant-btn {
+.ved-file-rows .ved-file-picker .ant-upload .ant-btn {
+  height: auto;
   min-height: 36px;
-  height: 100%;
-  padding-inline: 8px;
-  line-height: 1.25;
   white-space: normal;
   overflow-wrap: anywhere;
 }
-.merchandise-upload-actions {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  flex-wrap: wrap;
-  gap: 12px;
+.merchandise-upload {
+  --ved-picker-width: 18.5rem;
 }
-.merchandise-upload-actions .ant-btn {
+.merchandise-upload .ved-file-picker .ant-upload .ant-btn {
+  padding-inline: 8px;
+  line-height: 1.25;
+}
+.merchandise-upload .ved-toolbar-main > .ant-btn {
+  width: auto;
+}
+.merchandise-upload .ved-toolbar-main > .ant-btn,
+.merchandise-upload .ved-toolbar-download .ant-btn {
   height: 36px;
 }
 .merchandise-references {
@@ -531,20 +540,23 @@ input:focus-visible {
   display: block;
   color: var(--kanzler-muted);
 }
-@container (width < 920px) {
+@container (width < 720px) {
+  .ved-upload-rows .ved-toolbar {
+    display: flex;
+  }
   .merchandise-upload .ved-toolbar {
-    grid-template-columns: minmax(0, 1fr);
+    column-gap: 12px;
+  }
+  .ved-upload-rows .ved-toolbar-main {
+    display: contents;
+  }
+  .ved-file-rows {
+    flex-basis: 100%;
   }
 }
 @container (width < 535px) {
-  .merchandise-upload .ved-toolbar-main {
+  .ved-file-rows {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .merchandise-upload .ved-toolbar-download {
-    margin-inline-start: 0;
-  }
-  .merchandise-upload-actions {
-    justify-content: flex-start;
   }
   .merchandise-upload .ved-file-picker .ant-upload .ant-btn {
     min-height: 52px;
@@ -1222,6 +1234,51 @@ input:focus-visible {
   min-width: 0;
 }
 
+.seasonal-indicator {
+  width: min(100%, 340px);
+}
+
+.seasonal-parameters > .gmroi-refresh {
+  flex: 1 1 18rem;
+  min-width: 0;
+}
+
+.seasonal-parameters > .gmroi-filters {
+  flex-basis: 24.5rem;
+}
+
+.seasonal-collection-values > .ant-select-content-item {
+  min-width: 0;
+}
+
+.seasonal-collection-values > .ant-select-content-item-rest {
+  flex: none;
+  white-space: nowrap;
+}
+
+.seasonal-collection-values > .ant-select-content-item-suffix {
+  min-width: 4px;
+}
+
+.seasonal-summaries > .ant-card:last-child:nth-child(odd) {
+  grid-column: 1 / -1;
+}
+
+.seasonal-chart {
+  overflow: clip;
+}
+
+.seasonal-line-color {
+  display: inline-block;
+  width: 12px;
+  height: 3px;
+  vertical-align: middle;
+}
+
+.gmroi-refresh > [aria-pressed="false"] .seasonal-line-color {
+  opacity: 0.3;
+}
+
 @media (max-width: 1024px) {
   .gmroi-summaries-paired,
   .gmroi-charts {
@@ -1244,4 +1301,276 @@ input:focus-visible {
   .gmroi-filter-row .ant-segmented-item-label {
     padding-inline: 5px;
   }
+}
+
+.corporate-parameters > .gmroi-filters {
+  flex: 0 1 17rem;
+}
+.corporate-parameters .gmroi-filters > label {
+  grid-template-columns: 8rem minmax(0, 1fr);
+}
+.corporate-parameters > .gmroi-refresh {
+  flex: 1 1 19rem;
+}
+.corporate-freshness {
+  white-space: nowrap;
+}
+.corporate-section {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  min-width: 0;
+}
+.corporate-section :is(p, h3) {
+  margin-block: 0;
+}
+.corporate-section > .ant-segmented,
+.corporate-section > .ant-btn {
+  justify-self: start;
+  max-width: 100%;
+}
+.corporate-section .ant-segmented-group {
+  flex-wrap: wrap;
+}
+@media (max-width: 767px) {
+  .corporate-section .ant-segmented-thumb {
+    display: none;
+  }
+}
+.corporate-section .ant-card-body > p {
+  margin-bottom: 8px;
+}
+.corporate-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.corporate-model-controls {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 4px;
+  width: min(100%, 32rem);
+}
+.corporate-model-controls > .ant-btn {
+  justify-self: start;
+}
+.corporate-model .ant-descriptions-item-content {
+  white-space: nowrap;
+}
+.corporate-target-key {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.corporate-findings {
+  margin: 0;
+  padding-inline-start: 20px;
+}
+.corporate-findings > li + li {
+  margin-block-start: 6px;
+}
+.corporate-goal-met {
+  color: #36643a;
+}
+.corporate-goal-missed {
+  color: #8c4437;
+}
+.corporate-total td {
+  font-weight: 600;
+}
+.corporate-detail-filter .ant-select {
+  min-width: min(100%, 12rem);
+  max-width: 100%;
+}
+.corporate-stock-filter {
+  margin-block-end: 12px;
+}
+.corporate-results[hidden] {
+  display: none;
+}
+@media (max-width: 900px) {
+  .corporate-pair {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.tim-results,
+.tim-section {
+  min-width: 0;
+}
+
+.tim-section {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.tim-source-details {
+  margin: 12px 0 0;
+}
+
+.tim-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 16px clamp(24px, 5vw, 64px);
+}
+
+.tim-summary > * {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.tim-summary-windows {
+  display: grid;
+  gap: 12px;
+}
+
+.tim-summary-details {
+  width: min(100%, 28rem);
+}
+
+.tim-summary-details .ant-descriptions-item-container {
+  flex-wrap: wrap;
+}
+
+.tim-summary-details .ant-descriptions-item-content {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
+.tim-summary h3,
+.tim-scenario h4 {
+  margin: 0;
+}
+
+.tim-summary p,
+.tim-scenario p {
+  margin: 5px 0;
+}
+
+.tim-summary-value {
+  font-size: 1.55rem;
+}
+
+.tim-status[data-status="В цели"] {
+  color: #27643f;
+}
+
+.tim-status[data-status="Сильнее цели"] {
+  color: #795610;
+}
+
+.tim-status[data-status="Не достигнута"] {
+  color: #9e3428;
+}
+
+.tim-legend,
+.tim-detail-filter {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+}
+
+.tim-legend > .ant-checkbox-wrapper {
+  align-items: center;
+}
+
+.tim-legend > .ant-checkbox-wrapper > .ant-checkbox + span {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.tim-legend-label,
+.tim-legend-key {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.tim-legend-label {
+  color: var(--kanzler-ink);
+}
+
+.tim-legend-key {
+  flex: none;
+}
+
+.tim-legend-swatch {
+  width: 11px;
+  height: 11px;
+  flex-shrink: 0;
+}
+
+.tim-chart {
+  min-width: 0;
+}
+
+.tim-caption {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+label.tim-detail-filter {
+  margin-bottom: 16px;
+}
+
+.tim-filter,
+.tim-detail-filter .ant-input-affix-wrapper {
+  width: min(100%, 330px);
+}
+
+.tim-findings {
+  margin: 0;
+  padding-inline-start: 1.5rem;
+}
+
+.tim-findings li + li {
+  margin-top: 6px;
+}
+
+@media (max-width: 580px) {
+  .tim-results .ant-table-cell-fix-start {
+    position: static !important;
+  }
+}
+
+.aged-results {
+  min-width: 0;
+}
+
+.aged-controls,
+.aged-date {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.aged-results .aged-date .ant-select {
+  width: 150px;
+}
+
+.aged-filters {
+  margin-bottom: 16px;
+}
+
+.aged-filters .ant-select,
+.aged-filters .ant-input-affix-wrapper {
+  width: min(234px, 100%);
+}
+
+.aged-metric,
+.aged-collection-select {
+  width: min(100%, 430px);
+}
+
+.aged-classification {
+  margin-top: 12px;
+}
+
+.aged-results .tim-legend {
+  margin-top: 12px;
 }

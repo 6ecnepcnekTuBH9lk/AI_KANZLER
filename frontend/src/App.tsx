@@ -48,6 +48,10 @@ import { OrderInvoicePage } from "./pages/OrderInvoicePage";
 import { HistoryPage } from "./pages/HistoryPage";
 import { ProjectsPage } from "./pages/ProjectsPage";
 import { DeliveryGmroiPage, StockKpiPage } from "./pages/DeliveryGmroiPage";
+import { SeasonalGmroiPage } from "./pages/SeasonalGmroiPage";
+import { CorporateGmroiPage } from "./pages/CorporateGmroiPage";
+import { AgedStockPage } from "./pages/AgedStockPage";
+import { InventoryMonthsPage } from "./pages/InventoryMonthsPage";
 import { stockKpiRoute } from "./config/modules";
 
 const { Title, Text } = Typography;
@@ -1143,17 +1147,25 @@ export default function App() {
   const { path, jobId } = useRoute();
   const activeModule = modules.find((module) => module.route === path);
   const RunPage =
-    activeModule?.id === "delivery_gmroi"
-      ? DeliveryGmroiPage
-      : activeModule?.id === "order_invoice_reconciliation"
-        ? OrderInvoicePage
-        : activeModule?.id === "shipment_documents"
-          ? ShipmentDocumentsPage
-          : activeModule?.id === "shipment_schedule"
-            ? ShipmentSchedulePage
-            : activeModule?.id === "certificates"
-              ? CertificatesPage
-              : ModulePage;
+    activeModule?.id === "inventory_months"
+      ? InventoryMonthsPage
+      : activeModule?.id === "corporate_gmroi"
+      ? CorporateGmroiPage
+      : activeModule?.id === "seasonal_gmroi"
+        ? SeasonalGmroiPage
+        : activeModule?.id === "delivery_gmroi"
+          ? DeliveryGmroiPage
+          : activeModule?.id === "order_invoice_reconciliation"
+            ? OrderInvoicePage
+            : activeModule?.id === "shipment_documents"
+              ? ShipmentDocumentsPage
+              : activeModule?.id === "shipment_schedule"
+                ? ShipmentSchedulePage
+                : activeModule?.id === "certificates"
+                  ? CertificatesPage
+                  : activeModule?.id === "aged_stock"
+                    ? AgedStockPage
+                    : ModulePage;
   const [lastJobs, setLastJobs] = useState<Partial<Record<ModuleId, string>>>(
     {},
   );

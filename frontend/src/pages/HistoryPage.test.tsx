@@ -32,7 +32,7 @@ it(
     const fixtures = [
       {
         job: { ...completed, output_name: "график.XLSM" },
-        downloads: { Excel: "/api/shipment_schedule/runs/saved/export" },
+        downloads: { Excel: "/api/shipment-schedule/runs/saved/export" },
       },
       {
         job: {
@@ -93,7 +93,7 @@ it(
           title: "Другой формат",
           output_name: "report.pdf",
         },
-        downloads: { PDF: "/api/shipment_schedule/runs/pdf/export" },
+        downloads: { PDF: "/api/shipment-schedule/runs/pdf/export" },
       },
       {
         job: {

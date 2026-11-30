@@ -6,7 +6,7 @@ import {
   screen,
   within,
 } from "@testing-library/react";
-import { departments, modules } from "../config/modules";
+import { departments, entryModules, modules } from "../config/modules";
 import {
   projects,
   projectPriorities,
@@ -19,7 +19,7 @@ import favicon from "../assets/favicon-32.png?url";
 
 afterEach(cleanup);
 
-it("сохраняет 29 записей, шесть работающих проектов и частично реализованный KPI запаса", () => {
+it("сохраняет 29 записей и семь работающих проектов, включая KPI запаса", () => {
   expect(modules.map((module) => module.id)).toEqual([
     "merchandise",
     "tnved",
@@ -28,12 +28,16 @@ it("сохраняет 29 записей, шесть работающих про
     "shipment_documents",
     "order_invoice_reconciliation",
     "delivery_gmroi",
+    "seasonal_gmroi",
+    "corporate_gmroi",
+    "inventory_months",
+    "aged_stock",
   ]);
-  expect(new Set(modules.map((module) => module.route)).size).toBe(7);
+  expect(new Set(modules.map((module) => module.route)).size).toBe(11);
   expect(projects).toHaveLength(29);
   expect(new Set(projects.map((project) => project.id)).size).toBe(29);
   expect(projects.every((project) => project.description.trim())).toBe(true);
-  for (const module of modules) {
+  for (const module of entryModules) {
     expect(
       projects.find((project) => project.moduleId === module.id)?.description,
     ).toBe(module.description);
@@ -62,12 +66,13 @@ it("сохраняет 29 записей, шесть работающих про
     "shipping-calendar",
     "order-invoices",
     "sales-analysis",
+    "stock-kpi",
   ]);
   expect(
     projects.filter((project) => project.status === "Планируется"),
   ).toHaveLength(22);
   expect(new Set(projects.map((project) => project.status))).toEqual(
-    new Set(projectStatuses),
+    new Set(projectStatuses.filter((status) => status !== "Частично реализован")),
   );
   expect(
     projectPriorities.map(
@@ -83,7 +88,7 @@ it("сохраняет 29 записей, шесть работающих про
       .map(({ name, status }) => [name, status]),
   ).toEqual([
     ["Анализ продаж", "Работает"],
-    ["KPI запаса", "Частично реализован"],
+    ["KPI запаса", "Работает"],
     ["запуск новой модели", "Планируется"],
     ["сигналы для действий", "Планируется"],
     ["отчетность", "Планируется"],
@@ -95,7 +100,7 @@ it("сохраняет 29 записей, шесть работающих про
         project.moduleId ? [project.moduleId] : [],
       ),
     ),
-  ).toEqual(new Set(modules.map((module) => module.id)));
+  ).toEqual(new Set(entryModules.map((module) => module.id)));
   expect(projects.find((project) => project.id === "ads")?.priority).toBe(
     "Высокий",
   );
@@ -164,7 +169,7 @@ it("ищет инициативы по названию и не даёт зап�
 
 it("форматирует все названия и типы только в представлении карточек", () => {
   const { container } = render(<ProjectsPage />);
-  for (const module of modules) {
+  for (const module of entryModules) {
     const heading = screen.getByRole("heading", { name: module.title });
     const card = heading.closest<HTMLElement>(".project-card")!;
     expect(within(card).getByText(module.description)).toBeVisible();

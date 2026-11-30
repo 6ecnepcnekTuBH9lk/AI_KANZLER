@@ -3,18 +3,17 @@
 import csv
 import json
 from collections import Counter, defaultdict
-from datetime import timedelta, timezone
 from decimal import Decimal
 from hashlib import file_digest
 from pathlib import Path
 
 from app.core.exceptions import InputError
 from app.modules.shipment_schedule import reporting, review
+from app.shared.export_names import export_name, report_day
 from app.shared.models import now
 
 MODULE = "shipment_schedule"
 TITLE = "График отгрузок"
-MOSCOW = timezone(timedelta(hours=3))
 LABELS = {
     "add": "Добавлено",
     "update": "Обновлено",
@@ -75,7 +74,8 @@ def run(files, options, output_dir, progress, sessions=None):
 
     review.require_ready(plan)
     progress(65, "Формирование и проверка Excel")
-    name = f"График отгрузок {now().astimezone(MOSCOW).date().isoformat()}.xlsx"
+    day = report_day()
+    name = export_name(TITLE, day, "xlsx")
     target = output_dir / name
     if target.exists():
         raise InputError("В этом задании уже создан результат. Откройте его из истории.")
@@ -137,6 +137,7 @@ def run(files, options, output_dir, progress, sessions=None):
     result = {
         "title": TITLE,
         "started_at": started,
+        "report_names": {ext: export_name("Проверка переноса", day, ext) for ext in ("csv", "json")},
         "counts": dict(counts),
         "total": len(plan["rows"]),
         "quantity_added": quantity,
