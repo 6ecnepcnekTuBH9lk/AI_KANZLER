@@ -20,4 +20,5 @@ def request_bundle(executor, source, body, applied):
         },
         {"source.json": source.snapshot.raw},
         {},
+        result_files=("analysis.json",),
     )

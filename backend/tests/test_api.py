@@ -1,15 +1,17 @@
+import logging
 import time
 from datetime import date
 from pathlib import Path
 from threading import Event
 from zipfile import ZipFile
 
+import pytest
 from app.core.config import Settings
 from app.main import create_app
 from app.modules.merchandise import references
 from app.shared.models import FileRecord, Job, RunRow, Setting, WeeklyValue
 from fastapi.testclient import TestClient
-from sqlalchemy import select
+from sqlalchemy import event, select
 
 
 def test_merchandise_references_uploaded_individually_and_preserved(tmp_path, updated_merchandise_files):
@@ -113,6 +115,65 @@ def test_clean_database_upload_background_history_and_download(tmp_path, updated
         assert client.get("/api/merchandise/references").json()["version"] == next_revision
         assert client.get("/api/history").json()["items"][0]["id"] == identifier
         assert client.get(f"/api/merchandise/runs/{identifier}/articles/6A-TEST").json()["base"] == 1000
+
+
+def test_history_batches_file_queries_and_missing_export_returns_404(tmp_path):
+    settings = Settings(tmp_path, f"sqlite:///{(tmp_path / 'test.sqlite3').as_posix()}")
+    app = create_app(settings)
+    with TestClient(app) as client:
+        with app.state.sessions.begin() as db:
+            bind = db.get_bind()
+            for index in range(4):
+                db.add(
+                    FileRecord(
+                        id=f"file-{index}",
+                        original_name=f"{index}.xlsx",
+                        sha256="0" * 64,
+                        size=1,
+                        module="tnved",
+                        path=str(tmp_path / f"{index}.xlsx"),
+                    )
+                )
+                db.add(
+                    Job(
+                        id=f"job-{index}",
+                        module="tnved",
+                        title="Тест",
+                        status="completed",
+                        file_ids=[f"file-{index}", "missing"],
+                        options={},
+                        output_path=str(tmp_path / "missing.xlsx"),
+                    )
+                )
+
+        files_queries = []
+
+        def record(_connection, _cursor, statement, *_):
+            if "FROM files" in statement:
+                files_queries.append(statement)
+
+        event.listen(bind, "before_cursor_execute", record)
+        try:
+            jobs = client.get("/api/history").json()["items"]
+        finally:
+            event.remove(bind, "before_cursor_execute", record)
+        assert len(files_queries) == 1
+        assert {job["files"][0]["name"] for job in jobs} == {f"{index}.xlsx" for index in range(4)}
+        assert all(len(job["files"]) == 1 for job in jobs)
+        assert client.get("/api/tnved/runs/job-0/export").status_code == 404
+
+
+def test_migration_failure_removes_log_handler(tmp_path, monkeypatch):
+    settings = Settings(tmp_path, f"sqlite:///{(tmp_path / 'test.sqlite3').as_posix()}")
+    before = list(logging.getLogger().handlers)
+
+    def fail(*_):
+        raise RuntimeError("migration test failure")
+
+    monkeypatch.setattr("app.main.command.upgrade", fail)
+    with pytest.raises(RuntimeError, match="migration test failure"), TestClient(create_app(settings)):
+        pass
+    assert logging.getLogger().handlers == before
 
 
 def test_clear_history_preserves_running_and_queued_jobs_and_persists_after_restart(tmp_path):

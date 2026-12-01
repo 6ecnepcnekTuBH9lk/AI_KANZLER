@@ -222,3 +222,10 @@ def test_archived_report_bundle(tmp_path):
         with ZipFile(directory / "report.docx") as doc:
             assert not any(name.startswith(("word/charts/", "word/media/")) for name in doc.namelist())
             assert "tblHeader" in doc.read("word/document.xml").decode()
+
+        source.write_bytes(raw(payload()))
+        (directory / "analysis.json").rename(directory / "analysis-backup.json")
+        assert client.get(PREFIX + "/runs/" + job).status_code == 404
+        replacement = client.post(PREFIX + "/runs", json=body).json()["id"]
+        assert replacement not in {job, other}
+        assert (directory / "report.xlsx").is_file()

@@ -32,7 +32,7 @@ it("загружает новый справочник и требует явн�
     });
   const { container } = render(<App />);
   expect(
-    screen.getByRole("heading", { name: "График отгрузок", level: 1 }),
+    await screen.findByRole("heading", { name: "График отгрузок", level: 1 }),
   ).toBeVisible();
   expect(screen.getByText("Выберите файлы для начала работы")).toBeVisible();
   const button = screen.getByRole("button", { name: "Проверить данные" });

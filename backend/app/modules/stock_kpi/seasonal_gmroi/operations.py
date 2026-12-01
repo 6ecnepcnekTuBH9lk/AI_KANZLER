@@ -3,7 +3,7 @@ from app.shared.report_bundle import request_report_bundle
 MODULE = "seasonal_gmroi"
 TITLE = "GMROI коллекций"
 PREFIX = "/api/stock-kpi/seasonal-gmroi"
-REPORT_VERSION = 4
+REPORT_VERSION = 5
 
 
 def request_bundle(executor, items, issues):

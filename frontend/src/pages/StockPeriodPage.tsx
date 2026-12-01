@@ -427,7 +427,12 @@ function Live<S extends StockSource, A extends StockAnalysis<S>>({
           <Alert type="error" showIcon title={current.error} />
         )}
         {loaded?.data && (
-          <div className="corporate-results module-stack" hidden={!analysis}>
+          <div
+            className="corporate-results module-stack"
+            hidden={!analysis}
+            inert={!analysis}
+            aria-hidden={!analysis}
+          >
             <Results data={loaded.data} />
           </div>
         )}

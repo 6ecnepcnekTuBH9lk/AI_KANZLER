@@ -1,5 +1,5 @@
 from collections import defaultdict
-from dataclasses import asdict
+from dataclasses import asdict, dataclass
 from decimal import Decimal
 
 from app.core.exceptions import InputError
@@ -133,8 +133,24 @@ def comparable(line, options):
     return [order for order in options if compatible(order)]
 
 
-def sku_matches(line, orders):
-    return [order for order in orders if line.sku and token(line.sku) == token(order.sku)]
+@dataclass
+class OrderIndex:
+    by_sku: dict[str, list[importers.Line]]
+    by_model: dict[str, list[importers.Line]]
+    by_line: dict[tuple[str, str], list[importers.Line]]
+    purchase_orders: set[str] | None
+
+    @classmethod
+    def build(cls, orders):
+        sku, model, lines = defaultdict(list), defaultdict(list), defaultdict(list)
+        for order in orders:
+            sku[token(order.sku)].append(order)
+            model[token(order.model)].append(order)
+            lines[token(order.po), token(order.line)].append(order)
+        purchase_orders = (
+            {token(order.po) for order in orders} if orders and all(o.po for o in orders) else None
+        )
+        return cls(sku, model, lines, purchase_orders)
 
 
 def signature(line):
@@ -157,16 +173,9 @@ def signature(line):
 
 
 def resolve_line(line, orders, helpers):
-    by_line = [
-        order
-        for order in orders
-        if line.po
-        and line.line
-        and token(line.po) == token(order.po)
-        and token(line.line) == token(order.line)
-    ]
-    by_sku = sku_matches(line, orders)
-    by_model = [order for order in orders if line.model and token(line.model) == token(order.model)]
+    by_line = orders.by_line.get((token(line.po), token(line.line)), ()) if line.po and line.line else ()
+    by_sku = orders.by_sku.get(token(line.sku), ()) if line.sku else ()
+    by_model = orders.by_model.get(token(line.model), ()) if line.model else ()
     corroboration = [
         item
         for item in helpers
@@ -177,7 +186,7 @@ def resolve_line(line, orders, helpers):
         and item.sku
         and token(item.sku) != token(line.sku)
     ]
-    by_packing = [order for item in corroboration for order in sku_matches(item, orders)]
+    by_packing = [order for item in corroboration for order in orders.by_sku.get(token(item.sku), ())]
     groups = [comparable(line, pool) for pool in (by_line, by_sku, by_model, by_packing)]
     candidates = {o.id: o for pool in groups for o in pool}
     intersection = (
@@ -188,12 +197,7 @@ def resolve_line(line, orders, helpers):
         for raw, checked in zip((by_line, by_sku, by_model, by_packing), groups, strict=True)
     )
     conflict = conflict or bool(line.sku and not by_sku and any(order.sku for order in by_model))
-    if (
-        line.po
-        and orders
-        and all(o.po for o in orders)
-        and not any(token(line.po) == token(o.po) for o in orders)
-    ):
+    if line.po and orders.purchase_orders is not None and token(line.po) not in orders.purchase_orders:
         return None, {}, False, corroboration
     if len(intersection) == 1 and not conflict:
         return candidates[next(iter(intersection))], {}, False, corroboration
@@ -449,6 +453,7 @@ def analyze(files, groups, decisions):
                 ]
                 invoice_docs.append((sheet.lines, helpers))
 
+    order_index = OrderIndex.build(orders)
     used_docs, invoice_lines, attached, remaining, links = [], [], defaultdict(list), [], []
     for ordinal, (main, helpers) in enumerate(invoice_docs, 1):
         index = main[0].file
@@ -525,7 +530,7 @@ def analyze(files, groups, decisions):
             packing = [
                 aux for aux in helpers if "packing" in token(aux.sheet) or "упаков" in token(aux.sheet)
             ]
-            matched, candidates, conflict, corroboration = resolve_line(line, orders, packing)
+            matched, candidates, conflict, corroboration = resolve_line(line, order_index, packing)
             if (candidates or conflict) and not matched:
                 options = {
                     key: f"{target.sku or target.model} · "

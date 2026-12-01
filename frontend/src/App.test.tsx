@@ -19,6 +19,18 @@ afterEach(() => {
   window.localStorage.clear();
 });
 
+it("убирает индикатор настроек при ошибке запроса", async () => {
+  window.history.replaceState(null, "", "/#/settings");
+  vi.spyOn(globalThis, "fetch").mockImplementation(async (url) =>
+    String(url).endsWith("/settings")
+      ? Response.json({ message: "Настройки недоступны." }, { status: 503 })
+      : Response.json({ items: [], total: 0 }),
+  );
+  const { container } = render(<App />);
+  expect(await screen.findByText("Настройки недоступны.")).toBeVisible();
+  expect(container.querySelector(".ant-spin")).toBeNull();
+});
+
 it("показывает фактический прогресс анализа продаж общим компонентом ВЭД", async () => {
   window.history.replaceState(null, "", "/#/modules/merchandise?job=active");
   vi.spyOn(globalThis, "fetch").mockImplementation(async (url) =>
@@ -186,7 +198,10 @@ it("показывает в настройках четыре параметра
   );
   const { container } = render(<App />);
   expect(await screen.findByText("qa-1.3")).toBeVisible();
-  expect(fetcher).toHaveBeenCalledWith("/api/settings", undefined);
+  expect(fetcher).toHaveBeenCalledWith(
+    "/api/settings",
+    expect.objectContaining({ signal: expect.any(AbortSignal) }),
+  );
   expect(
     Array.from(
       screen
@@ -274,10 +289,10 @@ it.each([
   ["merchandise", "Загрузите четыре актуальных файла, чтобы начать анализ"],
   ["tnved", "Выберите файлы для начала работы"],
   ["certificates", "Выберите файлы для начала работы"],
-])("использует общую иллюстрацию заглушки для %s", (module, message) => {
+])("использует общую иллюстрацию заглушки для %s", async (module, message) => {
   window.history.replaceState(null, "", `/#/modules/${module}`);
   render(<App />);
-  const empty = screen.getByText(message).closest(".ant-empty");
+  const empty = (await screen.findByText(message)).closest(".ant-empty");
   expect(empty?.querySelector(".ant-empty-image svg")).toBeInTheDocument();
   expect(empty?.closest(".ant-card")).toBeInTheDocument();
 });
@@ -330,11 +345,11 @@ describe("Русский интерфейс", () => {
         <Summary
           result={{
             summary: {
-              count: 338,
-              planned_count: 223,
-              plan_units: 3611.34,
+              count: 37,
+              planned_count: 23,
+              plan_units: 123.45,
               coverage: {
-                plan_units: { known_sum: 3611.34, known_count: 223 },
+                plan_units: { known_sum: 123.45, known_count: 23 },
               },
             },
             counts: {},
@@ -342,9 +357,9 @@ describe("Русский интерфейс", () => {
             summary_rows: [
               {
                 label: "Известный план",
-                value: 3611.34,
+                value: 123.45,
                 format: "units",
-                coverage: "223 / 338 артикулов",
+                coverage: "23 / 37 артикулов",
                 meaning: "Пропуски не заменены нулём",
               },
             ],
@@ -352,9 +367,9 @@ describe("Русский интерфейс", () => {
         />
       </ConfigProvider>,
     );
-    expect(screen.getByText("223 / 338 артикулов")).toBeInTheDocument();
+    expect(screen.getByText("23 / 37 артикулов")).toBeInTheDocument();
     expect(screen.getByText("Пропуски не заменены нулём")).toBeInTheDocument();
-    expect(screen.queryByText(/3611,3/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/123,4/)).not.toBeInTheDocument();
   });
   it("открывает оба реальных модуля без будущих заглушек", async () => {
     vi.spyOn(globalThis, "fetch").mockResolvedValue(

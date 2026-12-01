@@ -5,6 +5,7 @@ from datetime import date, datetime, time, timedelta
 from decimal import Decimal, DecimalException
 
 from app.shared.exchange import Exchange, ExchangeError, Snapshot
+from app.shared.strict_json import finite_json, object_fields
 from pydantic import ValidationError
 
 from .models import CHANNELS, GROUPS, Export
@@ -29,14 +30,13 @@ def require(condition, code, message):
         raise ExchangeError(code, message)
 
 
-def reject_constant(_):
-    raise ValueError("Non-finite JSON constant")
-
-
 def parse(source: Snapshot) -> Collection:
     try:
         payload = json.loads(
-            source.raw.decode("utf-8-sig"), parse_float=Decimal, parse_constant=reject_constant
+            source.raw.decode("utf-8-sig"),
+            parse_float=Decimal,
+            parse_constant=finite_json,
+            object_pairs_hook=object_fields,
         )
     except (ValueError, DecimalException, RecursionError):
         raise ExchangeError("invalid_json", "Файл не содержит корректный JSON UTF-8.") from None

@@ -1,4 +1,6 @@
 from datetime import UTC
+from itertools import batched
+from pathlib import Path
 
 from app.shared.models import FileRecord, Job, RunRow
 from fastapi import APIRouter, HTTPException, Query, Request
@@ -8,8 +10,21 @@ from sqlalchemy import func, select
 router = APIRouter(prefix="/api")
 
 
-def job_payload(job, db):
-    files = [db.get(FileRecord, fid) for fid in job.file_ids]
+def history_files(db, jobs):
+    identifiers = dict.fromkeys(fid for job in jobs for fid in job.file_ids)
+    return {
+        file.id: file
+        for batch in batched(identifiers, 500)
+        for file in db.scalars(select(FileRecord).where(FileRecord.id.in_(batch)))
+    }
+
+
+def job_payload(job, db, files_by_id=None):
+    files = (
+        [db.get(FileRecord, fid) for fid in job.file_ids]
+        if files_by_id is None
+        else [files_by_id.get(fid) for fid in job.file_ids]
+    )
     return {
         "id": job.id,
         "module": job.module,
@@ -40,9 +55,12 @@ def require_job(db, job_id, module=None):
 @router.get("/history")
 def history(request: Request, offset: int = Query(0, ge=0), limit: int = Query(50, ge=1, le=500)):
     with request.app.state.sessions() as db:
-        jobs = db.scalars(select(Job).order_by(Job.created_at.desc()).offset(offset).limit(limit)).all()
+        jobs = db.scalars(
+            select(Job).order_by(Job.created_at.desc(), Job.id.desc()).offset(offset).limit(limit)
+        ).all()
+        files = history_files(db, jobs)
         return {
-            "items": [job_payload(j, db) for j in jobs],
+            "items": [job_payload(j, db, files) for j in jobs],
             "total": db.scalar(select(func.count()).select_from(Job)),
         }
 
@@ -111,6 +129,8 @@ def export_response(request, identifier, module):
         job = require_job(db, identifier, module)
         if job.status != "completed" or not job.output_path:
             raise HTTPException(409, "Результат ещё не готов.")
+        if not Path(job.output_path).is_file():
+            raise HTTPException(404, "Файл отчёта недоступен в хранилище.")
         return FileResponse(
             job.output_path,
             filename=job.output_name,

@@ -102,9 +102,10 @@ def test_line_resolution_checks_po_and_variant():
         cls(0, "A", 2, sku="000-A", color="Blue", size="M", po="PO1", line="1"),
         cls(1, "B", 2, sku="000-A", color="Blue", size="L", po="PO2", line="1"),
     ]
-    assert matching.resolve_line(cls(2, "Invoice", 1, sku="000-A"), rows, [])[0] is None
+    index = matching.OrderIndex.build(rows)
+    assert matching.resolve_line(cls(2, "Invoice", 1, sku="000-A"), index, [])[0] is None
     chosen = cls(2, "Invoice", 1, sku="000-a", color="blue", size="L", po="PO2", line="1")
-    assert matching.resolve_line(chosen, rows, [])[0] == rows[1]
+    assert matching.resolve_line(chosen, index, [])[0] == rows[1]
 
 
 def test_zero_unknown_currency_and_invoice_date_are_separate():

@@ -14,6 +14,7 @@ from app.modules.stock_kpi.seasonal_gmroi import operations
 from app.modules.stock_kpi.seasonal_gmroi.analytics import analyze, defaults
 from app.modules.stock_kpi.seasonal_gmroi.importers import MODULE_FOLDER, discover, parse
 from app.modules.stock_kpi.seasonal_gmroi.models import GROUPS
+from app.modules.stock_kpi.seasonal_gmroi.reporting import workbook
 from app.shared.exchange import Exchange, ExchangeError, Snapshot
 from docx import Document
 from fastapi.testclient import TestClient
@@ -144,6 +145,38 @@ def snapshot(data, name="source.json", *, bom=False):
 
 def entry(data):
     return analyze([parse(snapshot(data))])["collections"][0]
+
+
+def test_workbook_uses_collection_and_step_across_full_source_ranges(tmp_path):
+    name = "=Тестовая коллекция"
+    items = [
+        parse(snapshot(export(identifier=str(UUID(int=identifier))) | {"Коллекция": name}))
+        for identifier in (101, 102)
+    ]
+    path = tmp_path / "report.xlsx"
+    workbook(path, analyze(items), items)
+    with path.open("rb") as file:
+        book = load_workbook(file)
+    for sheet_name in ("Запас", "Продажи"):
+        source = book[sheet_name]
+        assert {cell.value for cell in source["B"][1:]} == {f"{name} (1)", f"{name} (2)"}
+        assert all(cell.data_type == "s" for cell in source["B"][1:])
+        formulas = [
+            cell.value
+            for row in book.active
+            for cell in row
+            if cell.data_type == "f" and f"'{sheet_name}'!" in cell.value
+        ]
+        assert formulas and all(f"$B$2:$B${source.max_row}" in formula for formula in formulas)
+    assert all(cell.data_type != "f" for cell in book.active["A"])
+
+
+def test_duplicate_exchange_keys_are_rejected():
+    existing = snapshot(export())
+    raw = '{"ВерсияСхемы":2,'.encode() + existing.raw[1:]
+    with pytest.raises(ExchangeError) as error:
+        parse(Snapshot(existing.name, raw, 0))
+    assert error.value.code == "invalid_json"
 
 
 def test_exact_metrics_and_group_channel_rules():
@@ -355,7 +388,7 @@ def test_bundle_reports_history_concurrency_stale_and_restart(tmp_path, monkeypa
             for cell in cells
         )
         assert any(
-            isinstance(cell.value, str) and "SUMIF('Запас'!$C" in cell.value
+            isinstance(cell.value, str) and "SUMPRODUCT(--EXACT('Запас'!$B$2:" in cell.value
             for cells in book.worksheets[0]
             for cell in cells
         )

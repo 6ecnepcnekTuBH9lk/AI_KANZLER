@@ -7,6 +7,7 @@ from decimal import Decimal
 from itertools import product
 
 from app.shared.exchange import Exchange, ExchangeError, Snapshot
+from app.shared.strict_json import finite_json, object_fields
 from pydantic import ValidationError
 
 from .models import CHANNELS, GROUPS, Export
@@ -67,24 +68,13 @@ def _invalid(message, code="invalid_export"):
     raise ExchangeError(code, message)
 
 
-def _object(entries):
-    result = dict(entries)
-    if len(result) != len(entries):
-        raise ValueError("Повторяющееся поле JSON")
-    return result
-
-
-def _nonfinite(_value):
-    raise ValueError("Неконечное число")
-
-
 def parse(snapshot):
     try:
         raw = json.loads(
             snapshot.raw.decode("utf-8-sig"),
             parse_float=Decimal,
-            parse_constant=_nonfinite,
-            object_pairs_hook=_object,
+            parse_constant=finite_json,
+            object_pairs_hook=object_fields,
         )
     except (ValueError, RecursionError):
         raise ExchangeError("invalid_json", "Файл GMROI.json не содержит корректный JSON UTF-8.") from None

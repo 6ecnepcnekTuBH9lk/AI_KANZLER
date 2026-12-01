@@ -1,10 +1,10 @@
 import logging
-from contextlib import asynccontextmanager
+from contextlib import ExitStack, asynccontextmanager
 from hashlib import sha256
 
 from alembic import command
 from alembic.config import Config
-from fastapi import FastAPI, Request
+from fastapi import FastAPI
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response
@@ -66,27 +66,26 @@ def create_app(settings=None, services=None):
     @asynccontextmanager
     async def lifespan(app):
         settings.data_dir.mkdir(parents=True, exist_ok=True)
-        handler = logging.FileHandler(settings.data_dir / "platform.log", encoding="utf-8")
-        handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s %(message)s"))
-        logging.getLogger().addHandler(handler)
-        engine, sessions = make_database(settings)
-        # Programmatic migration uses this app's connection, including isolated test databases.
-        cfg = Config(str(ROOT / "alembic.ini"))
-        cfg.set_main_option("script_location", str(ROOT / "backend/migrations"))
-        with engine.begin() as connection:
-            cfg.attributes["connection"] = connection
-            command.upgrade(cfg, "head")
-        app.state.settings, app.state.sessions = settings, sessions
-        app.state.files = FileService(settings, sessions)
-        app.state.jobs = JobExecutor(settings, sessions, runners)
-        app.state.jobs.recover()
-        try:
+        with ExitStack() as cleanup:
+            handler = logging.FileHandler(settings.data_dir / "platform.log", encoding="utf-8")
+            cleanup.callback(handler.close)
+            handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s %(message)s"))
+            root_logger = logging.getLogger()
+            root_logger.addHandler(handler)
+            cleanup.callback(root_logger.removeHandler, handler)
+            engine, sessions = make_database(settings)
+            cleanup.callback(engine.dispose)
+            cfg = Config(str(ROOT / "alembic.ini"))
+            cfg.set_main_option("script_location", str(ROOT / "backend/migrations"))
+            with engine.begin() as connection:
+                cfg.attributes["connection"] = connection
+                command.upgrade(cfg, "head")
+            app.state.settings, app.state.sessions = settings, sessions
+            app.state.files = FileService(settings, sessions)
+            app.state.jobs = JobExecutor(settings, sessions, runners)
+            cleanup.callback(app.state.jobs.close)
+            app.state.jobs.recover()
             yield
-        finally:
-            app.state.jobs.close()
-            engine.dispose()
-            logging.getLogger().removeHandler(handler)
-            handler.close()
 
     app = FastAPI(title="KANZLER Business Platform", version="0.1.0", lifespan=lifespan)
     app.add_middleware(
@@ -119,21 +118,24 @@ def create_app(settings=None, services=None):
         return {"status": "ok", "version": "0.1.0"}
 
     @app.get("/api/settings")
-    def app_settings(request: Request):
+    def app_settings():
         return {
             "version": "0.1.0",
             "storage": "SQLite" if settings.database_url.startswith("sqlite") else "Внешняя БД",
             "max_upload_mb": settings.max_upload_bytes // (1024 * 1024),
             "workers": settings.workers,
             "modules": [
-                "Коммерческая аналитика",
-                "Коды ТН ВЭД",
+                "Анализ продаж",
+                "Подбор кодов ТН ВЭД",
                 "Сопоставление сертификатов",
                 "График отгрузок",
                 "Проверка отгрузочных документов",
                 "Сверка заказов и инвойсов",
                 "GMROI поставок и партий",
                 "GMROI коллекций",
+                "Корпоративный GMROI",
+                "Общий запас в месяцах (TIM)",
+                "Доля старого запаса",
             ],
             "alta_source": "https://www.alta.ru/tnved/",
             "resources": [

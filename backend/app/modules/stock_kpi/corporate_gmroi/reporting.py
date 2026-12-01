@@ -56,9 +56,10 @@ def headers(sheet, index=1):
 
 def tabular(sheet, columns, rows):
     sheet.append([label for _, label, _ in columns])
-    for values in rows:
+    for index, values in enumerate(rows, sheet.max_row + 1):
         sheet.append(values)
-        for cell, (_, _, style) in zip(sheet[sheet.max_row], columns, strict=True):
+        cells = next(sheet.iter_rows(min_row=index, max_row=index, max_col=len(columns)))
+        for cell, (_, _, style) in zip(cells, columns, strict=True):
             cell.font = text_font()
             if style:
                 cell.number_format = style

@@ -1,3 +1,4 @@
+from collections import Counter
 from datetime import date, datetime
 
 from app.shared.excel_styles import heading, text_font
@@ -99,7 +100,7 @@ STEPS = (
 def row(sheet, values, *, header=False, formats=None, formulas=False):
     sheet.append(values)
     for cell in sheet[sheet.max_row][: len(values)]:
-        if cell.data_type == "f" and not formulas:
+        if cell.data_type == "f" and (not formulas or cell.column == 1):
             cell.data_type = "s"
         cell.font = text_font()
         if header:
@@ -134,12 +135,21 @@ def workbook(path, report, collections):
     row(stocks, STOCK, header=True)
     row(sales, SALES, header=True)
     row(diagnostics, ("Коллекция", "Показатель", "Значение"), header=True)
-    source_ranges = {}
+    names = Counter(item.data.name for item in collections)
+    reserved = set(names)
+    labels = {}
     for item in collections:
         data = item.data
         dates = {point.date: point.step for point in data.points}
-        prefix = (data.code, data.name)
-        first_stock, first_sale = stocks.max_row + 1, sales.max_row + 1
+        label = data.name
+        if names[label] > 1:
+            sequence = 1
+            while (candidate := f"{label} ({sequence})") in reserved:
+                sequence += 1
+            label = candidate
+            reserved.add(label)
+        labels[str(data.id)] = label
+        prefix = (data.code, label)
         for s in sorted(data.stocks, key=lambda s: (s.date, s.group)):
             row(
                 stocks,
@@ -180,10 +190,7 @@ def workbook(path, report, collections):
                 ),
                 formats={8: UNITS, 9: MONEY, 10: MONEY, 11: MONEY, 13: UNITS, 14: MONEY},
             )
-        source_ranges[str(data.id)] = {
-            stocks.title: (first_stock, stocks.max_row),
-            sales.title: (first_sale, sales.max_row),
-        }
+    source_ends = {source.title: source.max_row for source in (stocks, sales)}
     for source in (stocks, sales):
         sheet_style(source, filters=True)
     for entry in report["collections"]:
@@ -223,7 +230,7 @@ def workbook(path, report, collections):
     for entry in report["collections"]:
         m, p = entry["metadata"], entry["purchase"]
         summaries[m["id"]] = row(
-            main, (m["name"], m["start"], None, None, p["quantity"], p["cost"]), formats=money
+            main, (labels[m["id"]], m["start"], None, None, p["quantity"], p["cost"]), formats=money
         )
     compare_cells = {}
     for kind, rows in report["comparison"].items():
@@ -232,7 +239,7 @@ def workbook(path, report, collections):
             continue
         row(main, (None,))
         row(main, (f"Сравнение GMROI. {SEASONS[kind]}",), header=True)
-        row(main, ("Дней", *(entry["metadata"]["name"] for entry in chosen)), header=True)
+        row(main, ("Дней", *(labels[entry["metadata"]["id"]] for entry in chosen)), header=True)
         for point in rows:
             index = row(main, (point["days"], *("-" for _ in chosen)))
             for column, entry in enumerate(chosen, 2):
@@ -242,7 +249,7 @@ def workbook(path, report, collections):
             n = summaries[m["id"]]
             index = row(
                 main,
-                (f"Итог: {m['name']}", f'=IF(K{n}="","-",K{n})', f'=IF(D{n}="","-",D{n})', "дней"),
+                (f"Итог: {labels[m['id']]}", f'=IF(K{n}="","-",K{n})', f'=IF(D{n}="","-",D{n})', "дней"),
                 formulas=True,
             )
             main.cell(index, 2).number_format = MONEY
@@ -251,13 +258,13 @@ def workbook(path, report, collections):
         if not entry["points"]:
             continue
         row(main, (None,))
-        row(main, (m["name"], m["status"]), header=True)
+        row(main, (labels[m["id"]], m["status"]), header=True)
         row(main, STEPS, header=True)
         first = main.max_row + 1
         n = summaries[m["id"]]
         for point in entry["points"]:
             i = main.max_row + 1
-            step_row(main, m["name"], point, n, first, source_ranges[m["id"]])
+            step_row(main, labels[m["id"]], point, n, first, source_ends)
             target = compare_cells.get((m["id"], point["days"])) if not point["partial"] else None
             if target:
                 cell = main.cell(*target, value=f'=IF(V{i}="","-",V{i})')
@@ -287,14 +294,18 @@ def workbook(path, report, collections):
     book.save(path)
 
 
-def step_row(main, name, point, summary_row, first, source_ranges):
+def step_row(main, name, point, summary_row, first, source_ends):
     i = main.max_row + 1
 
     def total(sheet, column):
-        start, end = source_ranges[sheet]
-        if end < start:
+        end = source_ends[sheet]
+        if end < 2:
             return "0"
-        return f"SUMIF('{sheet}'!$C${start}:$C${end},B{i},'{sheet}'!${column}${start}:${column}${end})"
+        source = f"'{sheet}'!"
+        return (
+            f"SUMPRODUCT(--EXACT({source}$B$2:$B${end},$A{i}),"
+            f"--({source}$C$2:$C${end}=$B{i}),{source}${column}$2:${column}${end})"
+        )
 
     def divide(numerator, denominator):
         return f'=IF({denominator}=0,"",{numerator}/{denominator})'

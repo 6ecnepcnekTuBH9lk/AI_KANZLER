@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import { MerchandiseInputs } from "./pages/MerchandiseInputs";
 import {
   Alert,
@@ -19,15 +19,6 @@ import {
   Typography,
 } from "antd";
 import type { UploadFile } from "antd";
-import {
-  CartesianGrid,
-  Line,
-  LineChart,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from "recharts";
 import { api, allRows, format, isRunning } from "./api";
 import type { DataRow, Job } from "./api";
 
@@ -41,17 +32,8 @@ import { ModuleEmptyState, vedEmptyMessage } from "./app/ModuleEmptyState";
 import { useRoute } from "./app/routes";
 import { modules, moduleHref, type ModuleId } from "./config/modules";
 import { HomePage } from "./pages/HomePage";
-import { CertificatesPage } from "./pages/CertificatesPage";
-import { ShipmentSchedulePage } from "./pages/ShipmentSchedulePage";
-import { ShipmentDocumentsPage } from "./pages/ShipmentDocumentsPage";
-import { OrderInvoicePage } from "./pages/OrderInvoicePage";
 import { HistoryPage } from "./pages/HistoryPage";
 import { ProjectsPage } from "./pages/ProjectsPage";
-import { DeliveryGmroiPage, StockKpiPage } from "./pages/DeliveryGmroiPage";
-import { SeasonalGmroiPage } from "./pages/SeasonalGmroiPage";
-import { CorporateGmroiPage } from "./pages/CorporateGmroiPage";
-import { AgedStockPage } from "./pages/AgedStockPage";
-import { InventoryMonthsPage } from "./pages/InventoryMonthsPage";
 import { stockKpiRoute } from "./config/modules";
 
 const { Title, Text } = Typography;
@@ -617,43 +599,16 @@ export function Details({
           />
           <Title level={5}>Накопительный план реализации</Title>
           {row.weekly_plan?.length ? (
-            <div className="chart">
-              <ResponsiveContainer width="100%" height={230}>
-                <LineChart data={row.weekly_plan}>
-                  <CartesianGrid strokeDasharray="3 3" />
-                  <XAxis dataKey="week_end" tickFormatter={(v) => format(v)} />
-                  <YAxis tickFormatter={(v) => format(v, "st")} />
-                  <Tooltip formatter={(v) => format(v, "st")} />
-                  <Line
-                    dataKey="pct"
-                    name="План"
-                    stroke="var(--kanzler-ink)"
-                    dot={false}
-                  />
-                </LineChart>
-              </ResponsiveContainer>
-            </div>
+            <Suspense fallback={<Spin />}>
+              <SalesChart rows={row.weekly_plan} plan />
+            </Suspense>
           ) : (
             <Empty description="Плановая кривая недоступна" />
           )}
           <Title level={5}>Фактические продажи по неделям</Title>
-          <div className="chart">
-            <ResponsiveContainer width="100%" height={200}>
-              <LineChart data={row.weekly_actual}>
-                <CartesianGrid strokeDasharray="3 3" />
-                <XAxis dataKey="week_start" tickFormatter={(v) => format(v)} />
-                <YAxis />
-                <Tooltip />
-                <Line
-                  dataKey="quantity"
-                  name="Продажи, ед."
-                  stroke="var(--kanzler-focus)"
-                  dot={false}
-                  connectNulls={false}
-                />
-              </LineChart>
-            </ResponsiveContainer>
-          </div>
+          <Suspense fallback={<Spin />}>
+            <SalesChart rows={row.weekly_actual} />
+          </Suspense>
           <Title level={5}>Исторический контекст</Title>
           <p>{row.historical_text && salesText(row.historical_text)}</p>
           <Alert
@@ -1107,9 +1062,15 @@ function SettingsPage() {
   const [settings, setSettings] = useState<DataRow | null>(null);
   const [error, setError] = useState("");
   useEffect(() => {
-    api<DataRow>("/api/settings")
-      .then(setSettings)
-      .catch((e) => setError(e.message));
+    const controller = new AbortController();
+    api<DataRow>("/api/settings", { signal: controller.signal })
+      .then((data) => {
+        if (!controller.signal.aborted) setSettings(data);
+      })
+      .catch((e) => {
+        if (!controller.signal.aborted) setError(e.message);
+      });
+    return () => controller.abort();
   }, []);
   return (
     <>
@@ -1136,36 +1097,71 @@ function SettingsPage() {
             ]}
           />
         ) : (
-          <Spin />
+          !error && <Spin />
         )}
       </Card>
     </>
   );
 }
 
+const runPages = {
+  merchandise: ModulePage,
+  tnved: ModulePage,
+  certificates: lazy(() =>
+    import("./pages/CertificatesPage").then((m) => ({
+      default: m.CertificatesPage,
+    })),
+  ),
+  shipment_schedule: lazy(() =>
+    import("./pages/ShipmentSchedulePage").then((m) => ({
+      default: m.ShipmentSchedulePage,
+    })),
+  ),
+  shipment_documents: lazy(() =>
+    import("./pages/ShipmentDocumentsPage").then((m) => ({
+      default: m.ShipmentDocumentsPage,
+    })),
+  ),
+  order_invoice_reconciliation: lazy(() =>
+    import("./pages/OrderInvoicePage").then((m) => ({
+      default: m.OrderInvoicePage,
+    })),
+  ),
+  delivery_gmroi: lazy(() =>
+    import("./pages/DeliveryGmroiPage").then((m) => ({
+      default: m.DeliveryGmroiPage,
+    })),
+  ),
+  seasonal_gmroi: lazy(() =>
+    import("./pages/SeasonalGmroiPage").then((m) => ({
+      default: m.SeasonalGmroiPage,
+    })),
+  ),
+  corporate_gmroi: lazy(() =>
+    import("./pages/CorporateGmroiPage").then((m) => ({
+      default: m.CorporateGmroiPage,
+    })),
+  ),
+  aged_stock: lazy(() =>
+    import("./pages/AgedStockPage").then((m) => ({ default: m.AgedStockPage })),
+  ),
+  inventory_months: lazy(() =>
+    import("./pages/InventoryMonthsPage").then((m) => ({
+      default: m.InventoryMonthsPage,
+    })),
+  ),
+};
+const StockKpiPage = lazy(() =>
+  import("./pages/DeliveryGmroiPage").then((m) => ({
+    default: m.StockKpiPage,
+  })),
+);
+const SalesChart = lazy(() => import("./pages/SalesChart"));
+
 export default function App() {
   const { path, jobId } = useRoute();
   const activeModule = modules.find((module) => module.route === path);
-  const RunPage =
-    activeModule?.id === "inventory_months"
-      ? InventoryMonthsPage
-      : activeModule?.id === "corporate_gmroi"
-      ? CorporateGmroiPage
-      : activeModule?.id === "seasonal_gmroi"
-        ? SeasonalGmroiPage
-        : activeModule?.id === "delivery_gmroi"
-          ? DeliveryGmroiPage
-          : activeModule?.id === "order_invoice_reconciliation"
-            ? OrderInvoicePage
-            : activeModule?.id === "shipment_documents"
-              ? ShipmentDocumentsPage
-              : activeModule?.id === "shipment_schedule"
-                ? ShipmentSchedulePage
-                : activeModule?.id === "certificates"
-                  ? CertificatesPage
-                  : activeModule?.id === "aged_stock"
-                    ? AgedStockPage
-                    : ModulePage;
+  const RunPage = runPages[activeModule?.id ?? "merchandise"];
   const [lastJobs, setLastJobs] = useState<Partial<Record<ModuleId, string>>>(
     {},
   );
@@ -1180,48 +1176,63 @@ export default function App() {
 
   return (
     <Shell path={path} lastJobs={lastJobs}>
-      {path === "/" ? (
-        <HomePage lastJobs={lastJobs} />
-      ) : path === stockKpiRoute ? (
-        <StockKpiPage />
-      ) : activeModule ? (
-        <RunPage
-          key={activeModule.id}
-          definition={activeModule}
-          jobId={jobId}
-          onCreated={(id) => {
-            setLastJobs((previous) => ({ ...previous, [activeModule.id]: id }));
-            if (
-              window.location.hash === moduleHref(activeModule, jobId) ||
-              (!jobId &&
-                window.location.hash ===
-                  moduleHref(activeModule, lastJobs[activeModule.id]))
-            ) {
-              window.location.hash = moduleHref(activeModule, id);
-            }
-          }}
-        />
-      ) : path === "/projects" ? (
-        <ProjectsPage />
-      ) : path === "/history" ? (
-        <HistoryPage
-          onCleared={(deletedIds) => {
-            const deleted = new Set(deletedIds);
-            setLastJobs((previous) =>
-              Object.fromEntries(
-                Object.entries(previous).filter(([, id]) => !deleted.has(id)),
-              ),
-            );
-          }}
-        />
-      ) : path === "/settings" ? (
-        <SettingsPage />
-      ) : (
-        <>
-          <PageHeader title="Страница не найдена" />
-          <Button href="#/">На главную</Button>
-        </>
-      )}
+      <Suspense
+        fallback={
+          <div
+            className="gmroi-loading"
+            role="status"
+            aria-label="Загрузка страницы"
+          >
+            <Spin />
+          </div>
+        }
+      >
+        {path === "/" ? (
+          <HomePage lastJobs={lastJobs} />
+        ) : path === stockKpiRoute ? (
+          <StockKpiPage />
+        ) : activeModule ? (
+          <RunPage
+            key={activeModule.id}
+            definition={activeModule}
+            jobId={jobId}
+            onCreated={(id) => {
+              setLastJobs((previous) => ({
+                ...previous,
+                [activeModule.id]: id,
+              }));
+              if (
+                window.location.hash === moduleHref(activeModule, jobId) ||
+                (!jobId &&
+                  window.location.hash ===
+                    moduleHref(activeModule, lastJobs[activeModule.id]))
+              ) {
+                window.location.hash = moduleHref(activeModule, id);
+              }
+            }}
+          />
+        ) : path === "/projects" ? (
+          <ProjectsPage />
+        ) : path === "/history" ? (
+          <HistoryPage
+            onCleared={(deletedIds) => {
+              const deleted = new Set(deletedIds);
+              setLastJobs((previous) =>
+                Object.fromEntries(
+                  Object.entries(previous).filter(([, id]) => !deleted.has(id)),
+                ),
+              );
+            }}
+          />
+        ) : path === "/settings" ? (
+          <SettingsPage />
+        ) : (
+          <>
+            <PageHeader title="Страница не найдена" />
+            <Button href="#/">На главную</Button>
+          </>
+        )}
+      </Suspense>
     </Shell>
   );
 }

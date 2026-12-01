@@ -127,10 +127,11 @@ def source_sheets(source, data, raw, groups):
                 ]
             )
     tabular(raw, data_columns(RAW), raw_rows)
+    last_raw = len(raw_rows) + 1
     raw.row_dimensions[1].height = 60
     raw.column_dimensions["C"].width = 34
     # Source names may begin with a formula marker. Export them as text.
-    for row in range(2, raw.max_row + 1):
+    for row in range(2, last_raw + 1):
         raw[addr(RAW, "name", row)].data_type = "s"
     for date in dates:
         for name in NAMES:
@@ -143,11 +144,11 @@ def source_sheets(source, data, raw, groups):
                 else:
                     col = letter(RAW.index(key) + 1)
                     date_range, group_range = (
-                        ref(raw.title, interval(letter(RAW.index(field) + 1), raw.max_row))
+                        ref(raw.title, interval(letter(RAW.index(field) + 1), last_raw))
                         for field in ("date", "group")
                     )
                     values.append(
-                        f"=SUMIFS({ref(raw.title, interval(col, raw.max_row))},"
+                        f"=SUMIFS({ref(raw.title, interval(col, last_raw))},"
                         f"{date_range},{addr(GROUP, 'date', row)},{group_range},{addr(GROUP, 'group', row)})"
                     )
             group_rows.append(

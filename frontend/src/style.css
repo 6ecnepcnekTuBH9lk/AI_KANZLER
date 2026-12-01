@@ -1385,8 +1385,19 @@ input:focus-visible {
 .corporate-stock-filter {
   margin-block-end: 12px;
 }
+.gmroi-live-body {
+  position: relative;
+}
 .corporate-results[hidden] {
-  display: none;
+  /* Keep chart containers measurable while preserving the result controls. */
+  display: flex;
+  position: absolute;
+  inset-inline: 0;
+  top: 0;
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
+  pointer-events: none;
 }
 @media (max-width: 900px) {
   .corporate-pair {

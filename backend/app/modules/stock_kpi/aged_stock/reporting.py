@@ -104,9 +104,11 @@ def ratio(top, bottom):
     return f'=IF(({bottom})<=0,"-",({top})/({bottom}))'
 
 
-def append(sheet, values, *, header=False, formats=None):
+def append(sheet, values, *, header=False, formats=None, row_index=None):
     sheet.append(values)
-    for i, cell in enumerate(sheet[sheet.max_row]):
+    index = sheet.max_row if row_index is None else row_index
+    cells = next(sheet.iter_rows(min_row=index, max_row=index, max_col=len(values)))
+    for i, cell in enumerate(cells):
         if header:
             heading(cell)
             cell.alignment = Alignment(wrap_text=True, vertical="center")
@@ -117,7 +119,7 @@ def append(sheet, values, *, header=False, formats=None):
         if formats and i in formats:
             cell.number_format = formats[i]
     if header:
-        sheet.row_dimensions[sheet.max_row].height = 32
+        sheet.row_dimensions[index].height = 32
 
 
 def note(sheet, line, width=6):
@@ -323,38 +325,40 @@ def collections(sheet, data, columns):
         "Доля по поступлению",
     )
     append(sheet, headers, header=True)
-    for point in data["points"]:
-        for item in point["collections"]:
-            if item["group"] == TOTAL:
-                continue
-            r = sheet.max_row + 1
-            criteria = group_criteria(f"A{r}", f"B{r}")
-            append(
-                sheet,
-                [
-                    point["date"],
-                    item["group"],
-                    item["collection"],
-                    status(item["old"]),
-                    *(
-                        "="
-                        + total(
-                            columns,
-                            "cost",
-                            criteria + [("age", f"${get_column_letter(i)}$1")],
-                            collection=f"C{r}",
-                        )
-                        for i in range(5, 10)
-                    ),
-                    f"=SUM(E{r}:I{r})",
+    entries = (
+        (point["date"], item)
+        for point in data["points"]
+        for item in point["collections"]
+        if item["group"] != TOTAL
+    )
+    for r, (day, item) in enumerate(entries, 2):
+        criteria = group_criteria(f"A{r}", f"B{r}")
+        append(
+            sheet,
+            [
+                day,
+                item["group"],
+                item["collection"],
+                status(item["old"]),
+                *(
                     "="
-                    + total(columns, "cost", criteria + [("classification", '"Старый"')], collection=f"C{r}"),
-                    "=" + total(columns, "cost", criteria + [("arrival", '"Старый"')], collection=f"C{r}"),
-                    ratio(f"L{r}", f"J{r}"),
-                ],
-                formats={0: DATE, **{i: RUBLES for i in range(4, 12)}, 12: PERCENT},
-            )
-            sheet.cell(r, 3).data_type = "s"
+                    + total(
+                        columns,
+                        "cost",
+                        criteria + [("age", f"${get_column_letter(i)}$1")],
+                        collection=f"C{r}",
+                    )
+                    for i in range(5, 10)
+                ),
+                f"=SUM(E{r}:I{r})",
+                "=" + total(columns, "cost", criteria + [("classification", '"Старый"')], collection=f"C{r}"),
+                "=" + total(columns, "cost", criteria + [("arrival", '"Старый"')], collection=f"C{r}"),
+                ratio(f"L{r}", f"J{r}"),
+            ],
+            row_index=r,
+            formats={0: DATE, **{i: RUBLES for i in range(4, 12)}, 12: PERCENT},
+        )
+        sheet.cell(r, 3).data_type = "s"
     layout(sheet, (18, 35, 42, 18, *([21] * 9)))
     sheet.freeze_panes = "D2"
     sheet.auto_filter.ref = sheet.dimensions

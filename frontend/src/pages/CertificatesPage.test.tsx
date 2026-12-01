@@ -27,7 +27,7 @@ it.each([0, 1])(
       );
     const view = render(<App />);
     expect(
-      screen.getByRole("heading", {
+      await screen.findByRole("heading", {
         level: 1,
         name: "Сопоставление сертификатов",
       }),

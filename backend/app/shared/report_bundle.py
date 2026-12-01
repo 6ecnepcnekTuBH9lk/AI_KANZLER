@@ -10,11 +10,15 @@ from sqlalchemy import select, text
 REQUIRED_ENTRIES = {"xlsx": "xl/workbook.xml", "docx": "word/document.xml"}
 
 
-def reports_available(job):
+def reports_available(job, required_files):
     if not job.output_path or not REQUIRED_ENTRIES.keys() <= (job.result or {}).get("reports", {}).keys():
         return False
     folder = Path(job.output_path).parent
     try:
+        if any(
+            not (folder / name).is_file() or not (folder / name).stat().st_size for name in required_files
+        ):
+            return False
         for format, entry in REQUIRED_ENTRIES.items():
             with ZipFile(folder / f"report.{format}") as document:
                 if not document.getinfo(entry).file_size or document.testzip() is not None:
@@ -24,11 +28,12 @@ def reports_available(job):
     return True
 
 
-def request_report_bundle(executor, module, title, identity, snapshots, extra):
+def request_report_bundle(executor, module, title, identity, snapshots, extra, *, result_files=()):
     identity = {"module": module, **identity}
     key = sha256(json.dumps(identity, sort_keys=True).encode()).hexdigest()
     directory = None
     written = []
+    required_files = (*snapshots, *result_files)
     try:
         with executor.sessions.begin() as db:
             connection = db.connection()
@@ -52,7 +57,7 @@ def request_report_bundle(executor, module, title, identity, snapshots, extra):
                 .order_by(Job.created_at.desc())
             )
             for job in existing:
-                if job.status != "completed" or reports_available(job):
+                if job.status != "completed" or reports_available(job, required_files):
                     return job.id
 
             identifier = uid()
