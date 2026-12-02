@@ -3,7 +3,7 @@ from typing import Literal
 
 from app.core.exceptions import InputError
 from app.shared.api import require_job
-from app.shared.exchange import Exchange, ExchangeError
+from app.shared.exchange import ExchangeError
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse
 
@@ -18,8 +18,7 @@ router = APIRouter(prefix=PREFIX)
 
 
 def exchange(request):
-    settings = request.app.state.settings
-    return Exchange(settings.exchange_dir, settings.max_upload_bytes)
+    return request.app.state.exchange
 
 
 @router.get("/source")

@@ -3,7 +3,6 @@ from typing import Annotated, Literal
 from uuid import UUID
 
 from app.shared.api import require_job
-from app.shared.exchange import Exchange
 from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import FileResponse
 
@@ -18,8 +17,7 @@ Kind = Literal["all", "seasonal", "nos"]
 
 
 def _discover(request):
-    settings = request.app.state.settings
-    return discover(Exchange(settings.exchange_dir, settings.max_upload_bytes))
+    return discover(request.app.state.exchange)
 
 
 def _season(request, identifier, version=None):

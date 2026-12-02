@@ -10,7 +10,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 
-from app.core.config import ROOT, Settings
+from app.core.config import ROOT, Settings, process_identity
 from app.core.database import make_database
 from app.core.exceptions import BusinessError
 from app.core.jobs import JobExecutor
@@ -40,6 +40,7 @@ from app.modules.stock_kpi.seasonal_gmroi.service import run as seasonal_gmroi_r
 from app.modules.tnved.router import router as tnved_router
 from app.modules.tnved.service import run as tnved_run
 from app.shared.api import router as shared_router
+from app.shared.exchange import Exchange, is_unc
 from app.shared.files import FileService
 
 
@@ -80,6 +81,27 @@ def create_app(settings=None, services=None):
             with engine.begin() as connection:
                 cfg.attributes["connection"] = connection
                 command.upgrade(cfg, "head")
+            exchange_dir, exchange_report = settings.resolve_exchange()
+            exchange_logger = logging.getLogger("app.exchange")
+            exchange_logger.setLevel(logging.INFO)
+            identity = process_identity()
+            exchange_logger.info("1C exchange process=%s diagnostics=%s", identity, exchange_report)
+            logging.getLogger("uvicorn.error").info(
+                "1C exchange: root=%s status=%s mechanism=%s auth=%s explicit_credentials=%s process=%s",
+                exchange_report.get("root"),
+                exchange_report["status"],
+                exchange_report.get("mechanism"),
+                exchange_report.get("smb_auth"),
+                exchange_report.get("explicit_smb_credentials"),
+                identity,
+            )
+            status = exchange_report["status"]
+            startup_error = None
+            if (
+                is_unc(exchange_dir) and status not in {"readable", "incomplete"}
+            ) or status == "invalid_path":
+                startup_error = status
+            app.state.exchange = Exchange(exchange_dir, settings.max_upload_bytes, startup_error)
             app.state.settings, app.state.sessions = settings, sessions
             app.state.files = FileService(settings, sessions)
             app.state.jobs = JobExecutor(settings, sessions, runners)
@@ -138,12 +160,6 @@ def create_app(settings=None, services=None):
                 "Доля старого запаса",
             ],
             "alta_source": "https://www.alta.ru/tnved/",
-            "resources": [
-                "Управление ассортиментом.docx",
-                "ОЗ25 продажи по неделям (по группам-видам).xlsx",
-                "ОЗ25 продажи по неделям (по-артикульно).xlsx",
-                "Анализ продаж ОЗ 25 на  02.03.2026.xlsx",
-            ],
         }
 
     app.include_router(shared_router)

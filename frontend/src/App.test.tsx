@@ -193,7 +193,6 @@ it("показывает в настройках четыре параметра
       max_upload_mb: 123,
       workers: 7,
       alta_source: "https://www.alta.ru/",
-      resources: ["Ресурс для теста"],
     }),
   );
   const { container } = render(<App />);

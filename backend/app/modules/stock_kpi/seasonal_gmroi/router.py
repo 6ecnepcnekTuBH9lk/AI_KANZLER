@@ -3,7 +3,6 @@ from typing import Literal
 
 from app.core.exceptions import InputError
 from app.shared.api import require_job
-from app.shared.exchange import Exchange
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.encoders import jsonable_encoder
 from fastapi.responses import FileResponse
@@ -18,8 +17,7 @@ router = APIRouter(prefix=PREFIX)
 
 
 def load(request):
-    settings = request.app.state.settings
-    return discover(Exchange(settings.exchange_dir, settings.max_upload_bytes))
+    return discover(request.app.state.exchange)
 
 
 @router.get("/collections")

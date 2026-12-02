@@ -28,10 +28,14 @@ frontend/dist/
 # Environment / secrets
 .env
 .env.*
+.env-*
 !.env.example
 config.yaml
+secrets/
+credentials/
 secrets.*
 credentials.*
+/backend/app/shared/_corporate_smb.py
 *.pem
 *.key
 *.p12
@@ -57,6 +61,7 @@ data/results/
 data/database/
 /data/reference/
 /test-results/
+/release/
 /docs/source-review/
 /docs/ACCEPTANCE.md
 /docs/MERCHANDISE_FOLLOWUP_REPORT.md

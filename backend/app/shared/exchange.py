@@ -1,10 +1,52 @@
 """Read-only access to bounded, stable snapshots of exchanged files."""
 
+import errno
+import json
+import os
+import re
+import socket
+import stat
+import subprocess
+import sys
+from collections import Counter
 from dataclasses import dataclass
 from hashlib import sha256
-from os import fstat
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
+from tempfile import TemporaryFile
 from time import sleep
+
+import smbclient
+from smbprotocol.exceptions import SMBAuthenticationError, SMBConnectionClosed, SMBException
+from smbprotocol.header import NtStatus
+
+try:
+    from app.shared._corporate_smb import EMBEDDED_SMB_CREDENTIALS
+except ModuleNotFoundError as error:
+    if error.name != "app.shared._corporate_smb":
+        raise
+    EMBEDDED_SMB_CREDENTIALS = (None, None)
+
+KPI_SOURCES = {
+    "GMROI_Поставки_Партии": None,
+    "GMROI_Коллекций": None,
+    "GMROI_Корпоративный": "GMROI.json",
+    "TIM": "TIM.json",
+    "Aged_Stock": "Aged_Stock.json",
+}
+REMOTE_PROBE_TIMEOUT = 12
+REMOTE_IO_TIMEOUT = 25
+SOURCE_MESSAGES = {
+    "not_configured": "Каталог обмена с 1С не настроен.",
+    "invalid_path": "Указан некорректный путь к источнику обмена с 1С.",
+    "dns_failure": "Не удалось определить сетевой адрес источника 1С.",
+    "authentication_failed": "Не удалось авторизоваться на сетевом ресурсе 1С.",
+    "credentials_incomplete": "Для служебного подключения к 1С нужны имя пользователя и пароль.",
+    "credentials_unavailable": "Не удалось прочитать служебные реквизиты для подключения к 1С.",
+    "permission_denied": "Недостаточно прав на чтение источника 1С.",
+    "missing_directory": "Папка модуля в каталоге обмена отсутствует.",
+    "missing_file": "В папке инструмента отсутствуют выгрузки JSON.",
+    "timeout": "Истекло время ожидания сетевого источника 1С.",
+}
 
 
 class ExchangeError(Exception):
@@ -28,61 +70,337 @@ class Snapshot:
         return sha256(self.raw).hexdigest()
 
 
-def _child(parent: Path, name: str) -> Path:
-    if name in {"", ".", ".."} or any(char in name for char in "/\\:"):
-        raise ExchangeError("unsafe_path", "Недопустимое имя в каталоге обмена.")
-    path = (parent / name).resolve()
-    if path.parent != parent:
-        raise ExchangeError("unsafe_path", "Файл или папка находится вне каталога обмена.")
-    return path
+def is_unc(value):
+    return str(value).startswith(("\\\\", "//"))
 
 
-def _identity(stat):
-    return stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns
+def source_error(code):
+    return ExchangeError(code, SOURCE_MESSAGES.get(code, "Нет доступа к каталогу обмена с 1С."))
+
+
+def credentials_configured():
+    return any(
+        os.getenv(f"KANZLER_SMB_{name}{suffix}")
+        for name in ("USERNAME", "PASSWORD")
+        for suffix in ("", "_FILE")
+    )
+
+
+def _direct_smb(value):
+    return is_unc(value) and (sys.platform != "win32" or _smb_auth_mode() != "ambient")
+
+
+def _smb_auth_mode():
+    if credentials_configured():
+        return "service_credentials"
+    return "embedded_service_credentials" if all(EMBEDDED_SMB_CREDENTIALS) else "ambient"
+
+
+def _export_name(path, extension):
+    return (
+        path.suffix.casefold() == extension
+        and not path.name.startswith((".", "~"))
+        and not path.stem.casefold().endswith((".tmp", ".bak", ".part", ".partial"))
+    )
+
+
+def _smb_secret(name):
+    try:
+        file = os.getenv(name + "_FILE")
+        return Path(file).read_text(encoding="utf-8").rstrip("\r\n") if file else os.getenv(name)
+    except (OSError, ValueError):
+        raise ExchangeError("credentials_unavailable", "Не удалось прочитать секрет SMB.") from None
+
+
+def _smb_options():
+    if credentials_configured():
+        username = _smb_secret("KANZLER_SMB_USERNAME")
+        password = _smb_secret("KANZLER_SMB_PASSWORD")
+    else:
+        username, password = EMBEDDED_SMB_CREDENTIALS
+    if bool(username) != bool(password):
+        raise ExchangeError("credentials_incomplete", "Для служебной авторизации SMB нужны имя и пароль.")
+    options = {"connection_timeout": 4}
+    if username:
+        options.update(username=username, password=password)
+    return options
+
+
+def _access_code(error, missing):
+    if isinstance(error, ExchangeError):
+        return error.code
+    cause = error
+    while cause is not None:
+        if isinstance(cause, socket.gaierror):
+            return "dns_failure"
+        if isinstance(cause, TimeoutError):
+            return "timeout"
+        if isinstance(cause, (ConnectionError, SMBConnectionClosed)) or getattr(cause, "errno", None) in {
+            errno.ENETDOWN,
+            errno.ENETUNREACH,
+            errno.EHOSTUNREACH,
+            errno.ESTALE,
+        }:
+            return "network_unavailable"
+        cause = cause.__cause__
+    status = getattr(error, "ntstatus", getattr(error, "status", None))
+    winerror = getattr(error, "winerror", None)
+    if (
+        isinstance(error, SMBAuthenticationError)
+        or status
+        in {
+            NtStatus.STATUS_LOGON_FAILURE,
+            NtStatus.STATUS_WRONG_PASSWORD,
+        }
+        or winerror in {86, 1219, 1244, 1326, 1385, 1909}
+    ):
+        return "authentication_failed"
+    if winerror in {51, 53, 54, 59, 64, 121, 1222, 1231, 1232, 1236}:
+        return "network_unavailable"
+    if isinstance(error, PermissionError) or winerror in {5, 65} or status == NtStatus.STATUS_ACCESS_DENIED:
+        return "permission_denied"
+    if (
+        isinstance(error, (FileNotFoundError, NotADirectoryError))
+        or status == NtStatus.STATUS_BAD_NETWORK_NAME
+    ):
+        return missing
+    return "unavailable"
+
+
+ACCESS_ERRORS = (ExchangeError, OSError, RuntimeError, ValueError, SMBException)
+
+
+def _mechanism(value):
+    if is_unc(value):
+        return "direct_smb" if _direct_smb(value) else "windows_unc"
+    if sys.platform != "win32":
+        path = Path(value)
+        try:
+            # is_mount() alone misses bind mounts on the same filesystem.
+            mountinfo = Path("/proc/self/mountinfo")
+            ancestors = {str(part) for part in (path, *path.parents)} - {"/"}
+            if mountinfo.is_file() and any(
+                re.sub(r"\\([0-7]{3})", lambda match: chr(int(match[1], 8)), line.split()[4]) in ancestors
+                for line in mountinfo.read_text(encoding="utf-8", errors="replace").splitlines()
+            ):
+                return "mounted_filesystem"
+        except OSError:
+            pass
+    return "local_filesystem"
+
+
+def _remote(operation, root, *args, timeout):
+    # An isolated process bounds DNS, authentication, referrals and blocked I/O.
+    # Buffer its response in a temporary file so snapshots are not duplicated in memory.
+    with TemporaryFile() as output:
+        try:
+            subprocess.run(
+                [sys.executable, "-m", "app.shared.exchange", operation, str(root), *map(str, args)],
+                cwd=Path(__file__).resolve().parents[2],
+                stdout=output,
+                stderr=subprocess.DEVNULL,
+                timeout=timeout,
+                check=True,
+            )
+            output.seek(0)
+            result = json.loads(output.readline())
+        except subprocess.TimeoutExpired:
+            raise ExchangeError("timeout", "Истекло время ожидания сетевого источника 1С.") from None
+        except (OSError, subprocess.SubprocessError, ValueError):
+            raise ExchangeError("unavailable", "Не удалось выполнить чтение сетевого источника 1С.") from None
+        if "error" in result:
+            raise ExchangeError(result["error"], result["message"])
+        return result, output.read() if operation == "read" else b""
+
+
+def probe_root(value: str) -> dict:
+    """List KPI folders and open JSON files without reading business values into logs."""
+    if is_unc(value):
+        try:
+            return _remote("probe", value, timeout=REMOTE_PROBE_TIMEOUT)[0]
+        except ExchangeError as error:
+            return {
+                "status": error.code,
+                "mechanism": _mechanism(value),
+                "explicit_smb_credentials": credentials_configured(),
+            }
+    return _probe_root(value)
+
+
+def _probe_root(value):
+    root = PureWindowsPath(value) if is_unc(value) else Path(value)
+    if not value or "\x00" in value or not root.is_absolute():
+        return {"status": "invalid_path"}
+    exchange = Exchange(value)
+    mechanism = _mechanism(value)
+    explicit = credentials_configured()
+    auth = {"direct_smb": _smb_auth_mode(), "windows_unc": "windows_session"}
+    report = {"mechanism": mechanism, "explicit_smb_credentials": explicit, "smb_auth": auth.get(mechanism)}
+    try:
+        exchange._paths(exchange._root_path())
+    except ACCESS_ERRORS as error:
+        return {**report, "status": _access_code(error, "not_found")}
+
+    modules = {}
+    for folder, expected in KPI_SOURCES.items():
+        try:
+            directory = exchange.directory(folder)
+            files = [
+                path.name
+                for path in exchange._paths(directory)
+                if _export_name(path, ".json")
+                and (expected is None or path.name.casefold() == expected.casefold())
+            ]
+        except ACCESS_ERRORS as error:
+            modules[folder] = {"status": _access_code(error, "missing_subdirectory")}
+            continue
+        if not files:
+            modules[folder] = {"status": "no_json"}
+            continue
+        failures = Counter()
+        opened = 0
+        for name in files:
+            try:
+                path = exchange._child(directory, name)
+                if not stat.S_ISREG(exchange._stat(path).st_mode):
+                    failures["not_regular_file"] += 1
+                    continue
+                with exchange._open(path) as handle:
+                    if handle.read(1):
+                        opened += 1
+                    else:
+                        failures["empty_file"] += 1
+            except ACCESS_ERRORS as error:
+                failures[_access_code(error, "file_disappeared")] += 1
+        modules[folder] = {
+            "status": "readable" if opened else "file_unreadable",
+            "json_found": len(files),
+            "opened": opened,
+            "failures": dict(failures),
+        }
+    complete = all(result["status"] == "readable" for result in modules.values())
+    return {**report, "status": "readable" if complete else "incomplete", "modules": modules}
+
+
+def _identity(metadata):
+    return (
+        metadata.st_dev,
+        metadata.st_ino,
+        metadata.st_size,
+        metadata.st_mtime_ns,
+        metadata.st_ctime_ns,
+        getattr(metadata, "st_chgtime_ns", None),
+    )
 
 
 @dataclass(frozen=True)
 class Exchange:
-    root: Path | None
+    root: Path | str | None
     max_bytes: int = 80 * 1024 * 1024
+    startup_error: str | None = None
 
-    def directory(self, module: str) -> Path:
+    @property
+    def direct_smb(self):
+        return self.root is not None and _direct_smb(self.root)
+
+    def _root_path(self):
         if self.root is None:
-            raise ExchangeError("not_configured", "Каталог обмена с 1С не настроен.")
-        return _child(self.root.expanduser().resolve(), module)
+            raise source_error("not_configured")
+        if self.direct_smb:
+            path = PureWindowsPath(self.root)
+            if not path.is_absolute() or ".." in path.parts:
+                raise ExchangeError("invalid_path", "Некорректный UNC-путь каталога обмена.")
+            return path
+        return Path(self.root).expanduser().resolve()
+
+    def _child(self, parent, name):
+        if name in {"", ".", ".."} or any(char in name for char in "/\\:\x00"):
+            raise ExchangeError("unsafe_path", "Недопустимое имя в каталоге обмена.")
+        path = parent / name
+        if self.direct_smb:
+            return path
+        path = path.resolve()
+        if path.parent != parent:
+            raise ExchangeError("unsafe_path", "Файл или папка находится вне каталога обмена.")
+        return path
+
+    def _stat(self, path):
+        if self.direct_smb:
+            metadata = smbclient.stat(str(path), follow_symlinks=False, **_smb_options())
+            if metadata.st_reparse_tag:
+                raise ExchangeError("unsafe_path", "Перенаправленный файл или папка в каталоге обмена.")
+            return metadata
+        return path.stat()
+
+    def _paths(self, path):
+        if self.direct_smb:
+            return [path / item.name for item in smbclient.scandir(str(path), **_smb_options())]
+        return list(path.iterdir())
+
+    def _open(self, path):
+        if self.direct_smb:
+            return smbclient.open_file(str(path), mode="rb", share_access="r", **_smb_options())
+        return path.open("rb")
+
+    def directory(self, module: str):
+        path = self._child(self._root_path(), module)
+        if self.direct_smb:
+            self._stat(path)
+        return path
 
     def files(self, module: str, extension: str) -> list[str]:
+        if self.startup_error:
+            raise source_error(self.startup_error)
+        if self.root is not None and is_unc(self.root):
+            return _remote("files", self.root, module, extension, timeout=REMOTE_IO_TIMEOUT)[0]["files"]
+        return self._files(module, extension)
+
+    def _files(self, module, extension):
         try:
-            directory = self.directory(module)
             return sorted(
                 path.name
-                for path in directory.iterdir()
-                if path.suffix.casefold() == extension
-                and not path.name.startswith((".", "~"))
-                and not path.stem.casefold().endswith((".tmp", ".bak", ".part", ".partial"))
-                and (path.is_file() or path.is_symlink())
+                for path in self._paths(self.directory(module))
+                if _export_name(path, extension) and (self.direct_smb or path.is_file() or path.is_symlink())
             )
-        except FileNotFoundError:
-            raise ExchangeError("missing_directory", "Папка модуля в каталоге обмена отсутствует.") from None
-        except (OSError, RuntimeError):
-            raise ExchangeError("unavailable", "Нет доступа к каталогу обмена с 1С.") from None
+        except ACCESS_ERRORS as error:
+            if isinstance(error, ExchangeError):
+                raise
+            if self.direct_smb:
+                code = _access_code(error, "missing_directory")
+            else:
+                code = "missing_directory" if isinstance(error, FileNotFoundError) else "unavailable"
+            raise source_error(code) from None
 
     def read(self, module: str, name: str) -> Snapshot:
+        if self.startup_error:
+            raise source_error(self.startup_error)
+        if self.root is not None and is_unc(self.root):
+            result, raw = _remote("read", self.root, module, name, self.max_bytes, timeout=REMOTE_IO_TIMEOUT)
+            return Snapshot(name, raw, result["modified_ns"])
+        return self._read(module, name)
+
+    def _read(self, module, name):
         for attempt in range(3):
             try:
-                path = _child(self.directory(module), name)
-                before = path.stat()
+                path = self._child(self.directory(module), name)
+                before = self._stat(path)
                 if before.st_size > self.max_bytes:
                     raise ExchangeError("too_large", "Размер выгрузки превышает допустимый предел.")
-                with path.open("rb") as stream:
-                    opened = fstat(stream.fileno())
-                    raw = stream.read(self.max_bytes + 1)
-                    closed = fstat(stream.fileno())
-                after = _child(self.directory(module), name).stat()
+                if not stat.S_ISREG(before.st_mode):
+                    raise ExchangeError("unsafe_path", "Выгрузка должна быть обычным файлом.")
+                with self._open(path) as stream:
+                    if self.direct_smb:
+                        raw = stream.read(self.max_bytes + 1)
+                        opened, closed = before, self._stat(path)
+                    else:
+                        opened = os.fstat(stream.fileno())
+                        raw = stream.read(self.max_bytes + 1)
+                        closed = os.fstat(stream.fileno())
+                after = self._stat(self._child(self.directory(module), name))
                 if len(raw) > self.max_bytes:
                     raise ExchangeError("too_large", "Размер выгрузки превышает допустимый предел.")
-                # Windows may expose different ctime semantics for a path and
-                # an open descriptor. Compare ctime within each API only.
+                # SMB denies write/delete sharing on the open handle. Native descriptors
+                # also verify file identity and metadata independently of the path.
                 if (
                     len(raw) == after.st_size
                     and _identity(before) == _identity(after)
@@ -90,8 +408,44 @@ class Exchange:
                     and _identity(opened)[:4] == _identity(before)[:4]
                 ):
                     return Snapshot(name, raw, after.st_mtime_ns)
-            except (OSError, RuntimeError):
-                pass
+            except (OSError, RuntimeError, SMBException, ValueError) as error:
+                code = _access_code(error, "unstable_file")
+                if self.direct_smb and code in {
+                    "authentication_failed",
+                    "permission_denied",
+                    "dns_failure",
+                    "network_unavailable",
+                    "timeout",
+                }:
+                    raise source_error(code) from None
             if attempt < 2:
                 sleep(0.05 * (attempt + 1))
         raise ExchangeError("unstable_file", "Файл недоступен или меняется. Повторите обновление данных.")
+
+
+def _worker(operation, root, *args):
+    raw = b""
+    try:
+        if operation == "probe":
+            result = _probe_root(root)
+        elif operation == "files":
+            result = {"files": Exchange(root)._files(*args)}
+        elif operation == "read":
+            module, name, max_bytes = args
+            snapshot = Exchange(root, int(max_bytes))._read(module, name)
+            result, raw = {"modified_ns": snapshot.modified_ns}, snapshot.raw
+        else:
+            raise ValueError("Unknown exchange operation")
+    except ACCESS_ERRORS as error:
+        result = {
+            "error": _access_code(error, "not_found"),
+            "message": error.message
+            if isinstance(error, ExchangeError)
+            else "Не удалось прочитать источник 1С.",
+        }
+    sys.stdout.buffer.write(json.dumps(result, ensure_ascii=True).encode("ascii") + b"\n")
+    sys.stdout.buffer.write(raw)
+
+
+if __name__ == "__main__":
+    _worker(*sys.argv[1:])
