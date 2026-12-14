@@ -113,9 +113,9 @@ def export(identifier: str, lang: Literal["ru", "en"], request: Request):
     with request.app.state.sessions() as db:
         job = require_job(db, identifier, MODULE)
         if job.status != "completed" or not job.output_path:
-            raise HTTPException(409, "Отчёт ещё не готов.")
+            raise HTTPException(409, "Отчет еще не готов.")
         name = job.result["reports"][lang]
         path = Path(job.output_path).with_name(name)
         if not path.is_file():
-            raise HTTPException(404, "Отчёт недоступен.")
+            raise HTTPException(404, "Отчет недоступен.")
         return FileResponse(path, filename=name, media_type=XLSX)

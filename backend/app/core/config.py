@@ -1,11 +1,13 @@
 import json
+import logging
 import os
 import subprocess
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from sys import platform
 
 from app.shared.exchange import is_unc, probe_root
+from app.shared.marketplaces.wildberries.limits import ExportLimits
 from dotenv import load_dotenv
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -18,6 +20,26 @@ DEFAULT_EXCHANGE_DIR = r"\\dfs-srv\KANZLER_AI_UT11"
 def load_local_env(path: Path | None = None) -> bool:
     """Load Windows launch settings without interpolation or replacing inherited values."""
     return load_dotenv(path or ROOT / ".env", encoding="utf-8-sig", interpolate=False, override=False)
+
+
+def runtime_secret(name):
+    filename = os.getenv(f"{name}_FILE")
+    if filename:
+        try:
+            value = Path(filename).read_text(encoding="utf-8-sig").strip()
+        except (OSError, UnicodeError):
+            logging.getLogger(__name__).warning("Не удалось прочитать файл переменной %s_FILE", name)
+        else:
+            if value:
+                return value
+    return os.getenv(name, "").strip()
+
+
+def ozon_minutes(name, default):
+    value = int(os.getenv(name, str(default)))
+    if not 1 <= value <= 1440:
+        raise ValueError(f"{name} должна быть целым числом от 1 до 1440.")
+    return value * 60
 
 
 def process_identity() -> dict:
@@ -47,11 +69,28 @@ class Settings:
     max_upload_bytes: int = 80 * 1024 * 1024
     workers: int = DEFAULT_JOB_WORKERS
     exchange_dir: Path | str | None = None
+    wb_diagnostics: bool = False
+    wb_api_token: str = field(default="", repr=False)
+    wb_limits: ExportLimits = field(default_factory=ExportLimits)
+    ozon_diagnostics: bool = False
+    ozon_client_id: str = field(default="", repr=False)
+    ozon_api_key: str = field(default="", repr=False)
+    ozon_limits: ExportLimits = field(default_factory=ExportLimits)
+    ozon_seller_seconds: int = 240 * 60
+    ozon_analytics_seconds: int = 120 * 60
+    yandex_market_diagnostics: bool = False
+    yandex_market_key: str = field(default="", repr=False)
+    yandex_market_limits: ExportLimits = field(default_factory=ExportLimits)
+    lamoda_diagnostics: bool = False
+    lamoda: dict[str, str] = field(default_factory=dict, repr=False)
+    lamoda_limits: ExportLimits = field(default_factory=ExportLimits)
 
-    def resolve_exchange(self):
+    def resolve_exchange(self, overrides=None):
         if self.exchange_dir is None:
             return None, {"status": "not_configured"}
-        result = probe_root(str(self.exchange_dir))
+        result = (
+            probe_root(str(self.exchange_dir), overrides) if overrides else probe_root(str(self.exchange_dir))
+        )
         return self.exchange_dir, {
             "root": str(self.exchange_dir) if result["status"] != "invalid_path" else None,
             **result,
@@ -77,6 +116,25 @@ class Settings:
             os.getenv("KANZLER_DATABASE_URL", f"sqlite:///{(data / 'database/platform.db').as_posix()}"),
             workers=workers,
             exchange_dir=exchange_dir,
+            wb_diagnostics=os.getenv("KANZLER_WB_DIAGNOSTICS", "1").strip() == "1",
+            wb_api_token=os.getenv("KANZLER_WB_API_TOKEN", "").strip(),
+            wb_limits=ExportLimits.from_env(os.getenv),
+            ozon_diagnostics=os.getenv("KANZLER_OZON_DIAGNOSTICS", "1").strip() == "1",
+            ozon_client_id=runtime_secret("KANZLER_OZON_CLIENT_ID"),
+            ozon_api_key=runtime_secret("KANZLER_OZON_API_KEY"),
+            ozon_limits=ExportLimits.from_env(os.getenv, prefix="KANZLER_OZON_"),
+            ozon_seller_seconds=ozon_minutes("KANZLER_OZON_SELLER_MAX_MINUTES", 240),
+            ozon_analytics_seconds=ozon_minutes("KANZLER_OZON_ANALYTICS_MAX_MINUTES", 120),
+            yandex_market_diagnostics=os.getenv("KANZLER_YANDEX_MARKET_DIAGNOSTICS", "1").strip() == "1",
+            yandex_market_key=runtime_secret("KANZLER_YANDEX_MARKET_API_KEY"),
+            yandex_market_limits=ExportLimits.from_env(os.getenv, prefix="KANZLER_YANDEX_MARKET_"),
+            lamoda_diagnostics=os.getenv("KANZLER_LAMODA_DIAGNOSTICS", "1").strip() == "1",
+            lamoda={
+                f"lamoda_{model}_{name}": runtime_secret(f"KANZLER_LAMODA_{model.upper()}_{name.upper()}")
+                for model in ("fbo", "fbs")
+                for name in ("client_id", "client_secret", "seller_id")
+            },
+            lamoda_limits=ExportLimits.from_env(os.getenv, prefix="KANZLER_LAMODA_"),
         )
 
 

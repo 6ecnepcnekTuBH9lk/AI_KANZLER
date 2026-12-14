@@ -52,7 +52,7 @@ SALES = (
 )
 SUMMARY = (
     "Коллекция",
-    "Начало расчёта",
+    "Начало расчета",
     "Последняя точка",
     "Дней",
     "Закупка, ед.",
@@ -208,7 +208,7 @@ def workbook(path, report, collections):
             diagnostics.row_dimensions[cells[2].row].height = 34
 
     row(main, ("Сезонный (коллекционный) GMROI",), header=True)
-    row(main, ("Рубли, штуки. Источники и даты расчёта на листе «Диагностика».",))
+    row(main, ("Рубли, штуки. Источники и даты расчета на листе «Диагностика».",))
     row(main, ("Итоги по коллекциям",))
     row(main, SUMMARY, header=True)
     summaries = {}
@@ -363,10 +363,10 @@ def diagnostic(sheet, entry):
     m, p, d = entry["metadata"], entry["purchase"], entry["diagnostics"]
     rows = [
         ("Код коллекции", m["code"]),
-        ("Дата расчёта", m["calculated"]),
+        ("Дата расчета", m["calculated"]),
         ("Дата выгрузки", m["exported"]),
         ("Окончание сезона", m["season_end"]),
-        ("Начало расчёта", m["start"]),
+        ("Начало расчета", m["start"]),
         ("Последняя допустимая точка", m["limit"]),
         ("Статус", m["status"]),
         ("Причина", m["reason"]),
@@ -380,7 +380,7 @@ def diagnostic(sheet, entry):
         ("Строк движений без себестоимости", d["missing_movements"]),
         ("Позиций запаса без себестоимости по всем точкам", d["missing_stock_positions"]),
         ("Исходных строк продаж без себестоимости", d["missing_sale_rows"]),
-        ("Строк продаж по неопределённому каналу", d["unknown_channel_rows"]),
+        ("Строк продаж по неопределенному каналу", d["unknown_channel_rows"]),
     ]
     for label, value in [*rows, *(("Предупреждение", warning) for warning in entry["warnings"])]:
         row(sheet, (m["name"], label, value), formats={3: UNITS if label.endswith("ед.") else MONEY})
@@ -443,7 +443,7 @@ def word(path, report, excel_name):
             ("Показатель", "Значение"),
             [
                 (
-                    "Срез / начало расчёта",
+                    "Срез / начало расчета",
                     f"{m['calculated']:%d.%m.%Y} / {m['start']:%d.%m.%Y}"
                     if m["start"]
                     else f"{m['calculated']:%d.%m.%Y} / -",
@@ -460,7 +460,7 @@ def word(path, report, excel_name):
         )
     for title, lines in (
         ("Аналитические выводы", report["conclusions"]),
-        ("Методика расчёта", report["method"]),
+        ("Методика расчета", report["method"]),
         (
             "Предупреждения и ограничения",
             [

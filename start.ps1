@@ -12,11 +12,11 @@ $launcher = @'
 import runpy
 import sys
 
-sys.path.insert(0, "backend")
+sys.path.insert(0, 'backend')
 from app.core.config import load_local_env
 
 load_local_env()
-runpy.run_module("uvicorn", run_name="__main__")
+runpy.run_module('uvicorn', run_name='__main__')
 '@
 & $taskPython -c $launcher app.main:app --app-dir backend --host $BindAddress --port $Port --workers 1
 exit $LASTEXITCODE

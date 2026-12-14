@@ -93,7 +93,7 @@ it("загружает справочник по роли и показывае�
     },
   );
   expect(
-    await screen.findByRole("button", { name: "Заменить Эталон отчёта" }),
+    await screen.findByRole("button", { name: "Заменить Эталон отчета" }),
   ).toBeVisible();
   expect(screen.getByText("Сохранено 1 из 5")).toBeVisible();
   expect(
@@ -186,14 +186,16 @@ it("показывает статичные группы качества и и�
 
 it("показывает в настройках четыре параметра из API", async () => {
   window.history.replaceState(null, "", "/#/settings");
-  const fetcher = vi.spyOn(globalThis, "fetch").mockResolvedValue(
-    Response.json({
-      version: "qa-1.3",
-      storage: "Тестовое хранилище",
-      max_upload_mb: 123,
-      workers: 7,
-      alta_source: "https://www.alta.ru/",
-    }),
+  const fetcher = vi.spyOn(globalThis, "fetch").mockImplementation(async (url) =>
+    Response.json(String(url).endsWith("/connections")
+      ? { smb_username: true, smb_password: true, wb_token: true, ozon_client_id: true, ozon_api_key: true, yandex_market_api_key: true }
+      : {
+          version: "qa-1.3",
+          storage: "Тестовое хранилище",
+          max_upload_mb: 123,
+          workers: 7,
+          alta_source: "https://www.alta.ru/",
+        }),
   );
   const { container } = render(<App />);
   expect(await screen.findByText("qa-1.3")).toBeVisible();
@@ -219,7 +221,8 @@ it("показывает в настройках четыре параметра
   expect(screen.getByText("123 МБ")).toBeVisible();
   expect(screen.getByText("7")).toBeVisible();
   expect(screen.queryByText("Правила обработки")).not.toBeInTheDocument();
-  expect(container.querySelectorAll("main .ant-card")).toHaveLength(1);
+  expect(container.querySelectorAll("main .ant-card")).toHaveLength(2);
+  expect(screen.getByText("Настройки подключения")).toBeVisible();
   expect(screen.queryByText("Подключение к 1С")).not.toBeInTheDocument();
 });
 
@@ -359,7 +362,7 @@ describe("Русский интерфейс", () => {
                 value: 123.45,
                 format: "units",
                 coverage: "23 / 37 артикулов",
-                meaning: "Пропуски не заменены нулём",
+                meaning: "Пропуски не заменены нулем",
               },
             ],
           }}
@@ -367,7 +370,7 @@ describe("Русский интерфейс", () => {
       </ConfigProvider>,
     );
     expect(screen.getByText("23 / 37 артикулов")).toBeInTheDocument();
-    expect(screen.getByText("Пропуски не заменены нулём")).toBeInTheDocument();
+    expect(screen.getByText("Пропуски не заменены нулем")).toBeInTheDocument();
     expect(screen.queryByText(/123,4/)).not.toBeInTheDocument();
   });
   it("открывает оба реальных модуля без будущих заглушек", async () => {
@@ -446,7 +449,7 @@ describe("Русский интерфейс", () => {
     );
     expect(screen.getByText("6110201000 - UNRESOLVED")).toBeInTheDocument();
     expect(screen.getByText("12 петель по горизонтали")).toBeInTheDocument();
-    expect(screen.getByText("Код не подтверждён")).toBeInTheDocument();
+    expect(screen.getByText("Код не подтвержден")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "6110201000" })).toHaveAttribute(
       "href",
       "https://www.alta.ru/tnved/code/6110201000/",
@@ -454,7 +457,7 @@ describe("Русский интерфейс", () => {
   });
 });
 
-it("открывает сохранённую операцию по адресу с job и после повторного входа", async () => {
+it("открывает сохраненную операцию по адресу с job и после повторного входа", async () => {
   const job = {
     id: "saved-job",
     module: "tnved",
@@ -537,7 +540,7 @@ it("из общего блока ТН ВЭД отправляет файл и н
   window.history.replaceState(null, "", "/#/modules/tnved");
   const fetcher = vi.spyOn(globalThis, "fetch").mockImplementation(
     async () =>
-      new Response(JSON.stringify({ detail: "Файл не прошёл проверку" }), {
+      new Response(JSON.stringify({ detail: "Файл не прошел проверку" }), {
         status: 422,
       }),
   );
@@ -560,7 +563,7 @@ it("из общего блока ТН ВЭД отправляет файл и н
     screen.getByRole("button", { name: "Запустить классификацию" }),
   );
   expect(await screen.findByRole("alert")).toHaveTextContent(
-    "Файл не прошёл проверку",
+    "Файл не прошел проверку",
   );
   const form = fetcher.mock.calls.find(
     ([url]) => url === "/api/tnved/runs",

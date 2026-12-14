@@ -189,7 +189,7 @@ def workbook(path, report, deliveries):
     season = report["season"]
     context = [
         f"GMROI поставок · {season['season']}",
-        f"Расчёт на {season['calculated']:%d.%m.%Y} · выгрузка {season['exported']:%d.%m.%Y %H:%M}",
+        f"Расчет на {season['calculated']:%d.%m.%Y} · выгрузка {season['exported']:%d.%m.%Y %H:%M}",
         *report["method"],
         " ".join(report["limits"][:1]),
     ]
@@ -384,7 +384,7 @@ def word(path, report, excel_name=None):
     document.core_properties.title = "GMROI поставок и партий"
     document.add_heading("GMROI поставок и партий", 0)
     document.add_paragraph(
-        f"{season['season']} · расчёт на {season['calculated']:%d.%m.%Y} · "
+        f"{season['season']} · расчет на {season['calculated']:%d.%m.%Y} · "
         f"выгрузка {season['exported']:%d.%m.%Y %H:%M}"
     )
     document.add_paragraph(

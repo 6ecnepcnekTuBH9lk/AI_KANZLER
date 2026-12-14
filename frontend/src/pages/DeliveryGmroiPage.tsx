@@ -651,7 +651,7 @@ function HistoricalRun({ id }: { id: string }) {
             {saved && (
               <>
                 <p>
-                  {saved.season.season} · расчёт {date(saved.season.calculated)}{" "}
+                  {saved.season.season} · расчет {date(saved.season.calculated)}{" "}
                   · выгрузка {date(saved.season.exported, true)}
                 </p>
                 <p>
@@ -806,7 +806,7 @@ function LiveDashboard() {
             job.error?.message ||
               (job.status === "failed"
                 ? job.message
-                : "Готовый файл отчёта недоступен."),
+                : "Готовый файл отчета недоступен."),
           );
         }
         await new Promise<void>((resolve) => window.setTimeout(resolve, 750));

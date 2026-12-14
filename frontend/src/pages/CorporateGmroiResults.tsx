@@ -94,7 +94,7 @@ function Summary({ data, last }: { data: Analysis; last: Point }) {
     gap = last.goal,
     target = data.source.target;
   const values = [
-    ["Расчётная дата", day(last.date)],
+    ["Расчетная дата", day(last.date)],
     ["Целевой GMROI", number(target)],
     ["Отклонение от цели", signed(gap.deviation)],
     ["Выполнение цели", pct(gap.execution)],
@@ -106,7 +106,7 @@ function Summary({ data, last }: { data: Analysis; last: Point }) {
     ["Валовая прибыль, млн руб.", millions(company.profit)],
     ["Средний запас, млн руб.", millions(company.average_inventory)],
     ["Фактический запас, млн руб.", millions(company.inventory)],
-    ["Расчётных точек", units(data.points.length)],
+    ["Расчетных точек", units(data.points.length)],
   ];
   return (
     <Card title="Итоговые показатели">
@@ -528,7 +528,7 @@ function Goals({ data, point }: { data: Analysis; point: Point }) {
           pagination={false}
           scroll={{ x: 750 }}
           columns={[
-            labelColumn("Расчётная дата", (row) => day(row.date)),
+            labelColumn("Расчетная дата", (row) => day(row.date)),
             numberColumn(
               "GMROI",
               (row) => row.gmroi,
@@ -550,7 +550,7 @@ function Goals({ data, point }: { data: Analysis; point: Point }) {
         <section aria-labelledby="corporate-factor-heading">
           <h3 id="corporate-factor-heading">Факторный анализ</h3>
           {!factors && (
-            <p>Для разложения нужны две даты с определённым GMROI.</p>
+            <p>Для разложения нужны две даты с определенным GMROI.</p>
           )}
           <Descriptions
             size="small"
@@ -702,9 +702,9 @@ function Details({ data }: { data: Analysis }) {
     <Card title="Детализация показателей">
       <div>
         <label className="gmroi-refresh corporate-detail-filter">
-          <span>Расчётная дата:</span>{" "}
+          <span>Расчетная дата:</span>{" "}
           <Select
-            aria-label="Расчётная дата детализации"
+            aria-label="Расчетная дата детализации"
             value={point.date}
             options={data.points.map((row) => ({
               value: row.date,

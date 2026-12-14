@@ -105,7 +105,7 @@ def run(files, options, output_dir, progress, sessions, client_factory=AltaClien
                     item.update(
                         code=existing,
                         status="Уже имел код",
-                        comment="Исходный код сохранён без проверки.",
+                        comment="Исходный код сохранен без проверки.",
                         evidence=None,
                         candidates=[],
                     )
@@ -141,10 +141,10 @@ def run(files, options, output_dir, progress, sessions, client_factory=AltaClien
                                 item.update(
                                     code=None,
                                     evidence=None,
-                                    status="Исходный код не подтверждён",
+                                    status="Исходный код не подтвержден",
                                     comment="Исходная формула сохранена. "
                                     if is_formula
-                                    else "Исходный код сохранён, но не подтверждён. ",
+                                    else "Исходный код сохранен, но не подтвержден. ",
                                 )
                                 item["comment"] += (
                                     item["existing_verification"].get("reason", "") + " " + result["comment"]
@@ -155,7 +155,7 @@ def run(files, options, output_dir, progress, sessions, client_factory=AltaClien
                 item["user_comment"] = user_comment(features, item)
                 item["source_url"] = (
                     f"https://www.alta.ru/tnved/code/{item['code']}/"
-                    if item["status"] == "Код определён" and valid_code(item["code"]) and item["evidence"]
+                    if item["status"] == "Код определен" and valid_code(item["code"]) and item["evidence"]
                     else ""
                 )
                 sheet_edits[f"{get_column_letter(comments_col)}{ri}"] = (item["user_comment"], False)
@@ -177,10 +177,10 @@ def run(files, options, output_dir, progress, sessions, client_factory=AltaClien
         s: sum(i["status"] == s for i in items)
         for s in (
             "Уже имел код",
-            "Код определён",
+            "Код определен",
             "Требуется уточнение",
             "Техническая ошибка",
-            "Исходный код не подтверждён",
+            "Исходный код не подтвержден",
         )
     }
     return (

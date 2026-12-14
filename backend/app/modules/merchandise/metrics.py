@@ -46,7 +46,7 @@ def sales_window(fact, start, control, end):
                 official += qty * seasonal_days / denominator
                 if seasonal_days != denominator:
                     qa.append(
-                        "Факт граничной недели распределён пропорционально календарным дням сезонного окна."
+                        "Факт граничной недели распределен пропорционально календарным дням сезонного окна."
                     )
         if prior_days:
             if qty is None:
@@ -54,7 +54,7 @@ def sales_window(fact, start, control, end):
             else:
                 prior_values.append(qty * prior_days / denominator)
                 if prior_days != denominator:
-                    qa.append("Предсезонный факт оценён пропорциональным распределением граничной недели.")
+                    qa.append("Предсезонный факт оценен пропорциональным распределением граничной недели.")
     if control >= start:
         needed = {d - timedelta(days=d.weekday()) for d in days(start, stop)}
         if not needed.issubset(present):
@@ -62,7 +62,7 @@ def sales_window(fact, start, control, end):
             qa.append("Пропущены недели официального сезона; сезонный факт не рассчитан.")
     if prior_missing:
         qa.append(
-            "Предсезонные продажи показаны по известным неделям; пропуски не заменены нулём."
+            "Предсезонные продажи показаны по известным неделям; пропуски не заменены нулем."
             if prior_values
             else "Предсезонные продажи неизвестны: нет заполненных недель до начала сезона."
         )
@@ -101,10 +101,10 @@ def pace_metrics(fact, control, start, end):
     avg4 = mean(values) if len(values) >= 3 else None
     pace = avg4 if avg4 is not None else avg2
     if len(values) == 2:
-        qa.append("Темп основан только на двух завершённых неделях; надёжность ниже.")
+        qa.append("Темп основан только на двух завершенных неделях; надежность ниже.")
     elif len(values) < 2:
         qa.append(
-            "Меньше двух завершённых недель с данными; устойчивый темп и линейный прогноз не рассчитаны."
+            "Меньше двух завершенных недель с данными; устойчивый темп и линейный прогноз не рассчитаны."
         )
     if any(last - timedelta(days=7 * i) < start for i in range(len(values))):
         qa.append(
@@ -169,7 +169,7 @@ def calculate(fact, plan, trajectory, control, start, end, plan_pct, plan_units,
             ),
         }
         if stable is None:
-            qa.append("Взвешенный темп требует четырёх завершённых недель с данными.")
+            qa.append("Взвешенный темп требует четырех завершенных недель с данными.")
     else:
         pace, notes = pace_metrics(fact, control, start, end)
         qa += notes
@@ -198,7 +198,7 @@ def calculate(fact, plan, trajectory, control, start, end, plan_pct, plan_units,
         gap = max(0, target_units - official)
         required = 0.0 if gap == 0 else gap / remaining if remaining > 0 else None
         if gap and remaining == 0:
-            qa.append("Срок реализации завершён, целевой объём не достигнут.")
+            qa.append("Срок реализации завершен, целевой объем не достигнут.")
     forecast = (
         (official + pace["pace"] * remaining)
         if official is not None and pace["pace"] is not None and remaining is not None

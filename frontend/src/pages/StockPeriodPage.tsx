@@ -306,7 +306,7 @@ function Live<S extends StockSource, A extends StockAnalysis<S>>({
           return;
         }
         if (!isRunning(item))
-          throw new Error(item.error?.message || "Отчёт недоступен.");
+          throw new Error(item.error?.message || "Отчет недоступен.");
         await new Promise((resolve) => window.setTimeout(resolve, 750));
       }
     } catch (error) {
@@ -487,7 +487,7 @@ function History<S extends StockSource, A extends StockAnalysis<S>>({
       <Heading {...config} historical />
       <div className="gmroi-live-body module-stack">
         {job?.status === "completed" && (
-          <Card title="Сохранённая операция">
+          <Card title="Сохраненная операция">
             {data && historyDetails?.(data)}
             <DownloadButtons
               options={(format) => ({

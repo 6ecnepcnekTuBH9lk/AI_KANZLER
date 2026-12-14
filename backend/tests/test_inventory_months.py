@@ -206,7 +206,7 @@ def test_boundaries_diagnostics_and_uuid():
     test = payload()
     src = source(test)
     for value, status in [
-        (None, "Не определён"),
+        (None, "Не определен"),
         (8, "В цели"),
         (Decimal("8.5"), "В цели"),
         (Decimal("7.99999"), "Сильнее цели"),
@@ -214,7 +214,7 @@ def test_boundaries_diagnostics_and_uuid():
     ]:
         assert target(value, Decimal(10), src.data)["status"] == status
     assert target(10, Decimal(10), src.data, is_base=True)["status"] == "База"
-    assert target(0, Decimal(0), src.data)["status"] == "Не определён"
+    assert target(0, Decimal(0), src.data)["status"] == "Не определен"
     for stock, sales, expected in [(1, 1, 1), (0, 4, 0), (1, 0, None), (1, -2, None), (-1, 3, None)]:
         assert tim(Decimal(stock), Decimal(sales)) == expected
     for value in (Decimal("8.2"), Decimal("7.9")):
@@ -240,7 +240,7 @@ def test_boundaries_diagnostics_and_uuid():
     assert rows[str(UUID(int=1))]["name"] == "Вид 1"
     assert rows[str(UUID(int=1))]["change"] == -10
     assert rows[str(UUID(int=3))]["quantity"] == 0
-    assert rows[str(UUID(int=3))]["issues"] == ["Продажи без себестоимости за 3 мес.", "Неопределённый канал"]
+    assert rows[str(UUID(int=3))]["issues"] == ["Продажи без себестоимости за 3 мес.", "Неопределенный канал"]
     assert data["structure"]["up"][0]["first"] is None
     assert data["structure"]["down"][0]["last"] is None
 
@@ -288,7 +288,7 @@ def test_excel_undefined_tim_keeps_numeric_boundaries_blank(tmp_path):
     src = source(data)
     analysis = analyze(src, BASE, LAST, BASE)
     assert analysis["points"][0]["groups"][-1]["tim3"] is None
-    assert analysis["points"][0]["groups"][-1]["goals"][3]["status"] == "Не определён"
+    assert analysis["points"][0]["groups"][-1]["goals"][3]["status"] == "Не определен"
     path = tmp_path / "undefined.xlsx"
     workbook(path, src, analysis)
     book = load_workbook(path)
@@ -426,7 +426,7 @@ def test_v2_analysis_and_report(tmp_path):
     assert single["factors"] == {3: None, 6: None}
     assert single["points"][0]["groups"][-1]["goals"][3]["high"] == Decimal("8.5")
     settings = models.GoalSettings(BASE, Decimal(15), Decimal(20))
-    assert target(0, Decimal(0), settings, is_base=True, legacy=False)["status"] == "Не определён"
+    assert target(0, Decimal(0), settings, is_base=True, legacy=False)["status"] == "Не определен"
     xlsx = tmp_path / "v2.xlsx"
     workbook(xlsx, src, late)
     sheet = load_workbook(xlsx)["Цель"]

@@ -46,7 +46,7 @@ def run(files, options, folder, progress, sessions=None):
         return {"title": TITLE, **plan}, {}, None, None, []
     if not plan["ready"]:
         raise InputError("Сначала разрешите вопросы предварительной сверки.")
-    progress(75, "Запись отчётов RU и EN")
+    progress(75, "Запись отчетов RU и EN")
     reports = reporting.export(folder, plan, report_day())
     verify_sources(files)
     (folder / "audit.json").write_text(

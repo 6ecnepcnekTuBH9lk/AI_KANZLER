@@ -92,7 +92,7 @@ export type Analysis = {
 
 export function modeledGoal(value: Value, goal: Goal) {
   if (value == null || goal.low == null || goal.high == null || !goal.base)
-    return { change: null, status: "Не определён" };
+    return { change: null, status: "Не определен" };
   return {
     change: value / goal.base - 1,
     status:

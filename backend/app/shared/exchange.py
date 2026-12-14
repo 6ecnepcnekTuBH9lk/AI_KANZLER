@@ -9,7 +9,9 @@ import stat
 import subprocess
 import sys
 from collections import Counter
-from dataclasses import dataclass
+from collections.abc import Callable
+from contextvars import ContextVar
+from dataclasses import dataclass, field, replace
 from hashlib import sha256
 from pathlib import Path, PureWindowsPath
 from tempfile import TemporaryFile
@@ -35,6 +37,7 @@ KPI_SOURCES = {
 }
 REMOTE_PROBE_TIMEOUT = 12
 REMOTE_IO_TIMEOUT = 25
+_overrides = ContextVar("smb_overrides", default=None)
 SOURCE_MESSAGES = {
     "not_configured": "Каталог обмена с 1С не настроен.",
     "invalid_path": "Указан некорректный путь к источнику обмена с 1С.",
@@ -91,7 +94,7 @@ def _direct_smb(value):
 
 
 def _smb_auth_mode():
-    if credentials_configured():
+    if _overrides.get() or credentials_configured():
         return "service_credentials"
     return "embedded_service_credentials" if all(EMBEDDED_SMB_CREDENTIALS) else "ambient"
 
@@ -112,12 +115,30 @@ def _smb_secret(name):
         raise ExchangeError("credentials_unavailable", "Не удалось прочитать секрет SMB.") from None
 
 
+def _smb_value(key, overrides):
+    value = overrides.get(key)
+    if value is None:
+        if credentials_configured():
+            value = _smb_secret(f"KANZLER_{key.upper()}")
+        else:
+            value = EMBEDDED_SMB_CREDENTIALS[0 if key == "smb_username" else 1]
+    return value if value and value.strip() else None
+
+
+def smb_credential_status(overrides):
+    result = {}
+    for key in ("smb_username", "smb_password"):
+        try:
+            result[key] = bool(_smb_value(key, overrides))
+        except ExchangeError:
+            result[key] = False
+    return result
+
+
 def _smb_options():
-    if credentials_configured():
-        username = _smb_secret("KANZLER_SMB_USERNAME")
-        password = _smb_secret("KANZLER_SMB_PASSWORD")
-    else:
-        username, password = EMBEDDED_SMB_CREDENTIALS
+    overrides = _overrides.get() or {}
+    username = _smb_value("smb_username", overrides)
+    password = _smb_value("smb_password", overrides)
     if bool(username) != bool(password):
         raise ExchangeError("credentials_incomplete", "Для служебной авторизации SMB нужны имя и пароль.")
     options = {"connection_timeout": 4}
@@ -189,7 +210,7 @@ def _mechanism(value):
     return "local_filesystem"
 
 
-def _remote(operation, root, *args, timeout):
+def _remote(operation, root, *args, timeout, overrides=None):
     # An isolated process bounds DNS, authentication, referrals and blocked I/O.
     # Buffer its response in a temporary file so snapshots are not duplicated in memory.
     with TemporaryFile() as output:
@@ -198,6 +219,7 @@ def _remote(operation, root, *args, timeout):
                 [sys.executable, "-m", "app.shared.exchange", operation, str(root), *map(str, args)],
                 cwd=Path(__file__).resolve().parents[2],
                 stdout=output,
+                input=json.dumps(overrides or {}).encode("ascii"),
                 stderr=subprocess.DEVNULL,
                 timeout=timeout,
                 check=True,
@@ -213,16 +235,16 @@ def _remote(operation, root, *args, timeout):
         return result, output.read() if operation == "read" else b""
 
 
-def probe_root(value: str) -> dict:
+def probe_root(value: str, overrides=None) -> dict:
     """List KPI folders and open JSON files without reading business values into logs."""
     if is_unc(value):
         try:
-            return _remote("probe", value, timeout=REMOTE_PROBE_TIMEOUT)[0]
+            return _remote("probe", value, timeout=REMOTE_PROBE_TIMEOUT, overrides=overrides)[0]
         except ExchangeError as error:
             return {
                 "status": error.code,
-                "mechanism": _mechanism(value),
-                "explicit_smb_credentials": credentials_configured(),
+                "mechanism": "direct_smb" if overrides else _mechanism(value),
+                "explicit_smb_credentials": bool(overrides) or credentials_configured(),
             }
     return _probe_root(value)
 
@@ -233,7 +255,7 @@ def _probe_root(value):
         return {"status": "invalid_path"}
     exchange = Exchange(value)
     mechanism = _mechanism(value)
-    explicit = credentials_configured()
+    explicit = bool(_overrides.get()) or credentials_configured()
     auth = {"direct_smb": _smb_auth_mode(), "windows_unc": "windows_session"}
     report = {"mechanism": mechanism, "explicit_smb_credentials": explicit, "smb_auth": auth.get(mechanism)}
     try:
@@ -298,6 +320,15 @@ class Exchange:
     root: Path | str | None
     max_bytes: int = 80 * 1024 * 1024
     startup_error: str | None = None
+    overrides: dict[str, str] = field(default_factory=dict, repr=False)
+    override_loader: Callable[[], dict[str, str]] | None = field(default=None, repr=False)
+
+    def snapshot(self):
+        if self.override_loader is None:
+            return self
+        overrides = self.override_loader()
+        startup_error = self.startup_error if overrides == self.overrides else None
+        return replace(self, overrides=overrides, startup_error=startup_error, override_loader=None)
 
     @property
     def direct_smb(self):
@@ -352,7 +383,9 @@ class Exchange:
         if self.startup_error:
             raise source_error(self.startup_error)
         if self.root is not None and is_unc(self.root):
-            return _remote("files", self.root, module, extension, timeout=REMOTE_IO_TIMEOUT)[0]["files"]
+            return _remote(
+                "files", self.root, module, extension, timeout=REMOTE_IO_TIMEOUT, overrides=self.overrides
+            )[0]["files"]
         return self._files(module, extension)
 
     def _files(self, module, extension):
@@ -375,7 +408,15 @@ class Exchange:
         if self.startup_error:
             raise source_error(self.startup_error)
         if self.root is not None and is_unc(self.root):
-            result, raw = _remote("read", self.root, module, name, self.max_bytes, timeout=REMOTE_IO_TIMEOUT)
+            result, raw = _remote(
+                "read",
+                self.root,
+                module,
+                name,
+                self.max_bytes,
+                timeout=REMOTE_IO_TIMEOUT,
+                overrides=self.overrides,
+            )
             return Snapshot(name, raw, result["modified_ns"])
         return self._read(module, name)
 
@@ -448,4 +489,5 @@ def _worker(operation, root, *args):
 
 
 if __name__ == "__main__":
+    _overrides.set(json.load(sys.stdin))
     _worker(*sys.argv[1:])

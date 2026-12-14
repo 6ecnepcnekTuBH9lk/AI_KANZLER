@@ -8,7 +8,7 @@ from . import models
 from .models import CHANNELS, NUMERIC, PERIODS, GoalSettings
 
 TOTAL = "Общий итог"
-BASE, MISSED, MET, BELOW, UNDEFINED = "База", "Не достигнута", "В цели", "Сильнее цели", "Не определён"
+BASE, MISSED, MET, BELOW, UNDEFINED = "База", "Не достигнута", "В цели", "Сильнее цели", "Не определен"
 BEFORE_BASE = "До базовой даты"
 
 

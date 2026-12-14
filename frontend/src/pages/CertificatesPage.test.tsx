@@ -85,7 +85,7 @@ it.each([0, 1])(
   },
 );
 
-it("открывает сохранённое задание, фильтрует артикулы и раскрывает основания", async () => {
+it("открывает сохраненное задание, фильтрует артикулы и раскрывает основания", async () => {
   window.history.replaceState(null, "", "/#/modules/certificates?job=existing");
   const row = {
     sheet: "SS",
@@ -136,7 +136,7 @@ it("открывает сохранённое задание, фильтрует
   expect(screen.getByRole("status")).not.toHaveTextContent("Обработано");
   expect(
     screen.queryByText(
-      "Подтверждения с ограничениями входят в счётчики действий.",
+      "Подтверждения с ограничениями входят в счетчики действий.",
     ),
   ).not.toBeInTheDocument();
   expect(

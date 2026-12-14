@@ -88,7 +88,7 @@ LABELS = {
         "Overall variance across selected orders and accepted invoices, units",
     ),
     "matched_scope": (
-        "В Δ по сопоставленным входят только строки с известным количеством и подтверждённой связью",
+        "В Δ по сопоставленным входят только строки с известным количеством и подтвержденной связью",
         "Matched variance includes only linked lines with known quantities",
     ),
 }

@@ -20,7 +20,7 @@ def run(files, options, output_dir, progress, sessions=None):
     counts = {
         "total": len(rows),
         "added": sum(row["action"] == "Добавлен" for row in rows),
-        "kept": sum(row["action"] == "Подтверждён существующий" for row in rows),
+        "kept": sum(row["action"] == "Подтвержден существующий" for row in rows),
         "corrected": sum(row["action"] == "Исправлен" for row in rows),
         "limited": sum(row["status"] == LIMITED for row in rows),
         "review": sum(row["status"] == REVIEW for row in rows),
@@ -30,7 +30,7 @@ def run(files, options, output_dir, progress, sessions=None):
     name = export_name(TITLE, report_day(), "xlsx")
     output_dir.mkdir(parents=True, exist_ok=True)
     path = output_dir / name
-    progress(92, "Сохранение заказов и контрольного отчёта")
+    progress(92, "Сохранение заказов и контрольного отчета")
     reporting.export(orders_file.path, path, rows, counts)
     summary = {"title": TITLE, "counts": counts, "registry_count": len(matcher.rows)}
     return summary, {"items": rows}, path, name, []

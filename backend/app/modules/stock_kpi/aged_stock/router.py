@@ -17,7 +17,7 @@ router = APIRouter(prefix=PREFIX)
 
 
 def exchange(request):
-    return request.app.state.exchange
+    return request.app.state.exchange.snapshot()
 
 
 @router.get("/source")
@@ -56,10 +56,10 @@ def saved(request: Request, identifier: str):
     with request.app.state.sessions() as db:
         job = require_job(db, identifier, MODULE)
         if job.status != "completed" or not job.output_path:
-            raise HTTPException(409, "Отчёт ещё не готов.")
+            raise HTTPException(409, "Отчет еще не готов.")
         file = Path(job.output_path).parent / "analysis.json"
         if not file.is_file():
-            raise HTTPException(404, "Сохранённый анализ недоступен.")
+            raise HTTPException(404, "Сохраненный анализ недоступен.")
     return FileResponse(file, media_type="application/json")
 
 
@@ -68,11 +68,11 @@ def export(request: Request, identifier: str, format: Literal["xlsx", "docx"]):
     with request.app.state.sessions() as db:
         job = require_job(db, identifier, MODULE)
         if job.status != "completed" or not job.output_path:
-            raise HTTPException(409, "Отчёт ещё не готов.")
+            raise HTTPException(409, "Отчет еще не готов.")
         filename = job.result["reports"].get(format)
         file = Path(job.output_path).parent / f"report.{format}"
         if not filename or not file.is_file():
-            raise HTTPException(404, "Файл отчёта недоступен в хранилище.")
+            raise HTTPException(404, "Файл отчета недоступен в хранилище.")
         kind = "spreadsheetml.sheet" if format == "xlsx" else "wordprocessingml.document"
         return FileResponse(
             file, filename=filename, media_type=f"application/vnd.openxmlformats-officedocument.{kind}"

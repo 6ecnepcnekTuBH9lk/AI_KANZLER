@@ -272,7 +272,7 @@ def check(order, record):
             "SUPPORTED_BY_CONTEXT" if verified else "UNKNOWN",
             "Юридическое имя поставщика совпадает с именем изготовителя в записи. Отдельное поле изготовителя не заполнено."
             if verified
-            else "Изготовитель заказа не указан отдельно или не подтверждён.",
+            else "Изготовитель заказа не указан отдельно или не подтвержден.",
             supplier_company,
             registry_maker,
         )
@@ -317,7 +317,7 @@ def check(order, record):
         restrictions.append("Заполненная приоритетная дата отгрузки не распознана.")
     for key in ("code", "knit", "composition", "lining", "filling", "manufacturer", "gender", "layer"):
         if key in order.get("invalid", []) or key in record.get("invalid", []):
-            restrictions.append(f"Нет сохранённого значения формулы: {key}.")
+            restrictions.append(f"Нет сохраненного значения формулы: {key}.")
 
     conflicts = [key for key, value in criteria.items() if value["verdict"] == "CONFLICT"]
     unknown = [key for key, value in criteria.items() if value["verdict"] == "UNKNOWN"]
@@ -446,13 +446,13 @@ class Matcher:
                 and all(c["unknown"] for c in proof)
                 and any(not c["conflicts"] and n.number_key(c["number"]) != chosen for c in plausible)
             ):
-                reasons.append("Для кандидата с ограничениями есть другая не исключённая запись.")
+                reasons.append("Для кандидата с ограничениями есть другая не исключенная запись.")
                 proof = []
             if proof:
                 best = min(proof, key=lambda entry: len(entry["unknown"]))
                 status = LIMITED if best["unknown"] else CONFIRMED
                 if chosen == old:
-                    action = "Подтверждён существующий"
+                    action = "Подтвержден существующий"
                 else:
                     final = best["number"]
                     action = "Исправлен" if old else "Добавлен"
@@ -460,12 +460,12 @@ class Matcher:
                 if best["unknown"]:
                     reasons.append("Не подтверждены: " + ", ".join(best["unknown"]) + ".")
                 if len(eligible) > 1:
-                    reasons.append("Сохранён подтверждённый исходный номер при наличии альтернатив.")
+                    reasons.append("Сохранен подтвержденный исходный номер при наличии альтернатив.")
                 if action == "Исправлен" and existing_checks:
                     rejected = ", ".join(
                         f"{c['sheet']}!{c['row']} ({', '.join(c['conflicts'])})" for c in existing_checks
                     )
-                    reasons.append(f"Исходный документ отклонён по записям реестра: {rejected}.")
+                    reasons.append(f"Исходный документ отклонен по записям реестра: {rejected}.")
         elif len(eligible) > 1:
             reasons.append("Несколько разных применимых документов. Автовыбор не выполнен.")
         else:

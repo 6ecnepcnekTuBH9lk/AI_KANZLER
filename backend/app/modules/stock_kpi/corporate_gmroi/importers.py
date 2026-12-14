@@ -101,13 +101,13 @@ def validate(data):
     try:
         origin = add_months(data.first, -12)
     except ValueError:
-        _invalid("Начальная расчётная дата не позволяет построить окно в 12 календарных месяцев.")
+        _invalid("Начальная расчетная дата не позволяет построить окно в 12 календарных месяцев.")
     if (
         data.origin != origin
         or [point.date for point in data.points] != months(data.first, data.last)
         or any(point.start != add_months(point.date, -12) for point in data.points)
     ):
-        _invalid("Расчётные точки или границы скользящих окон не совпадают с метаданными.")
+        _invalid("Расчетные точки или границы скользящих окон не совпадают с метаданными.")
     sale_keys = {(row.month, row.group, row.channel) for row in data.sales}
     stock_keys = {(row.date, row.group) for row in data.stocks}
     if len(sale_keys) != len(data.sales) or len(stock_keys) != len(data.stocks):

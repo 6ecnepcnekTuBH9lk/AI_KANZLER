@@ -7,17 +7,17 @@ Never render candidate descriptions or internal exception text into this field.
 
 
 def user_comment(features, result):
-    if result.get("code") and result.get("status") == "Код определён":
+    if result.get("code") and result.get("status") == "Код определен":
         return ""
     status = result.get("status")
     if status == "Уже имел код":
-        return "Исходный код сохранён без проверки."
-    if status == "Исходный код не подтверждён":
+        return "Исходный код сохранен без проверки."
+    if status == "Исходный код не подтвержден":
         original = result.get("original_code")
         return (
-            "Исходная формула сохранена; код не подтверждён."
+            "Исходная формула сохранена; код не подтвержден."
             if isinstance(original, str) and original.startswith("=")
-            else "Исходный код сохранён, но не подтверждён."
+            else "Исходный код сохранен, но не подтвержден."
         )
     if status == "Техническая ошибка":
         return "Не удалось подтвердить код на Alta. Повторите проверку после восстановления доступа."

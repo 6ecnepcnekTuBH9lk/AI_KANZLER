@@ -233,9 +233,9 @@ function Summary({ entries }: { entries: Entry[] }) {
               size="small"
               column={{ xs: 1, sm: 2 }}
               items={[
-                ["Сезон", m.finished ? "Завершён" : "Текущий"],
+                ["Сезон", m.finished ? "Завершен" : "Текущий"],
                 ["GMROI", <strong>{display(s.gmroi)}</strong>],
-                ["Начало расчёта", date(m.start)],
+                ["Начало расчета", date(m.start)],
                 ["Последняя точка", date(s.date)],
                 ["Дней от начала", units(s.days)],
                 ["Маржинальность", pct(s.margin)],
@@ -414,7 +414,7 @@ function Comparison({ data }: { data: Analysis }) {
             </div>
           </>
         ) : (
-          <Empty description="Нет полных расчётных шагов" />
+          <Empty description="Нет полных расчетных шагов" />
         )}
         <Table
           rowKey="key"
@@ -504,7 +504,7 @@ function Detail({ entries }: { entries: Entry[] }) {
                   size="small"
                   scroll={{ x: 2480 }}
                   locale={{
-                    emptyText: entry.metadata.reason || "Нет расчётных точек",
+                    emptyText: entry.metadata.reason || "Нет расчетных точек",
                   }}
                 />
               ),
@@ -580,7 +580,7 @@ function Detail({ entries }: { entries: Entry[] }) {
                     <Alert
                       type="warning"
                       showIcon
-                      title="Неопределённый канал (9) учтён в итогах."
+                      title="Неопределенный канал (9) учтен в итогах."
                     />
                   )}
                   <Table<Channel>
@@ -845,7 +845,7 @@ function Live() {
         }
         if (!isRunning(next))
           throw new Error(
-            next.error?.message || "Запрошенный отчёт недоступен.",
+            next.error?.message || "Запрошенный отчет недоступен.",
           );
         await new Promise<void>((resolve) => window.setTimeout(resolve, 750));
       }
@@ -988,7 +988,7 @@ function History({ id }: { id: string }) {
       <Heading />
       <div className="gmroi-live-body module-stack">
         {job?.status === "completed" && (
-          <Card title="Сохранённая операция">
+          <Card title="Сохраненная операция">
             <div className="gmroi-downloads">
               {downloadButtons((format) => ({
                 href: job.result?.reports?.[format]

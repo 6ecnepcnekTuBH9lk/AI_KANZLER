@@ -86,12 +86,12 @@ def export(identifier: str, language: Literal["ru", "en"], request: Request):
     with request.app.state.sessions() as db:
         job = require_job(db, identifier, MODULE)
         if job.status != "completed" or not job.output_path:
-            raise HTTPException(409, "Отчёт ещё не готов.")
+            raise HTTPException(409, "Отчет еще не готов.")
         stored_name = reporting.FILENAMES[language]
         path = Path(job.output_path).with_name(stored_name)
         filename = job.result.get("reports", {}).get(language, stored_name)
         if not path.is_file():
-            raise HTTPException(404, "Файл отчёта недоступен.")
+            raise HTTPException(404, "Файл отчета недоступен.")
         return FileResponse(
             path,
             filename=filename,

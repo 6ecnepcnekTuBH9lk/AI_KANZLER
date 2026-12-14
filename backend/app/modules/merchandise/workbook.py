@@ -386,7 +386,7 @@ def export(template, result, sections, path):
             if isinstance(label.value, str):
                 set_cell(label, label.value.replace(old_week, week))
             if i <= 8:
-                set_cell(summary.cell(i, 3), "По сопоставимым SKU завершённой контрольной недели.")
+                set_cell(summary.cell(i, 3), "По сопоставимым SKU завершенной контрольной недели.")
             elif i <= 11:
                 set_cell(summary.cell(i, 3), "По сопоставимым SKU накопительно с даты входа.")
         for chart in summary._charts:
@@ -536,7 +536,7 @@ def export(template, result, sections, path):
         )
 
         methodology = [
-            ["Контроль", "Только завершённые ISO-недели", description, ""],
+            ["Контроль", "Только завершенные ISO-недели", description, ""],
             [
                 "Снимок FACT",
                 f"Остаток, цена, размеры и распределение на {cutoff:%d.%m.%Y}",
@@ -650,7 +650,7 @@ def validate(path, week):
     book = load_workbook(path, read_only=True, data_only=True)
     try:
         if len(book.sheetnames) != 10 or book.sheetnames[1] != "Контроль " + week:
-            raise IntegrityError("Excel не соответствует структуре отчёта WNN.")
+            raise IntegrityError("Excel не соответствует структуре отчета WNN.")
         for sheet in book:
             for row in sheet.iter_rows():
                 if any(cell.data_type == "e" for cell in row):

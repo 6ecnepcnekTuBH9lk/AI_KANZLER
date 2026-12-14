@@ -13,7 +13,7 @@ const inputs = [
   "Категорийный план",
 ];
 const references = [
-  ["report", "Эталон отчёта", ".xlsx"],
+  ["report", "Эталон отчета", ".xlsx"],
   ["rules", "Правила управления ассортиментом", ".docx"],
   ["category_history", "История по группам и видам", ".xlsx"],
   ["article_history", "История по артикулам", ".xlsx"],
@@ -145,7 +145,7 @@ export function MerchandiseInputs({
                   return (
                     <li key={role}>
                       <span>
-                        {label} - {item ? "Сохранён" : "Не загружен"}
+                        {label} - {item ? "Сохранен" : "Не загружен"}
                         {item && (
                           <small title={item.name}>
                             {item.name} - {format(item.updated_at.slice(0, 10))}

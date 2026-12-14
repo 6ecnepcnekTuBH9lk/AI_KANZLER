@@ -166,7 +166,7 @@ function DecisionDetails({ decision }: { decision: Decision }) {
               "Строки реестра на проверку",
               refs(decision.review_candidate_refs ?? []),
             ],
-            ["Отклонённые строки реестра", refs(decision.rejected_refs ?? [])],
+            ["Отклоненные строки реестра", refs(decision.rejected_refs ?? [])],
             ["Другие кандидаты", decision.alternatives.join(", ")],
             ["Недостающие сведения", decision.missing.join(", ")],
             ["Противоречия", decision.conflicts.join(", ")],

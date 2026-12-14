@@ -111,7 +111,7 @@ const point: Point = {
     },
   ],
   channels: [
-    { ...sales, name: "Неопределённый канал", code: 9, revenue_share: 1 },
+    { ...sales, name: "Неопределенный канал", code: 9, revenue_share: 1 },
   ],
 };
 const changes = { absolute: null, relative: null };
@@ -154,7 +154,7 @@ function report(
     },
     conclusions: [conclusion, warning],
     sensitivities: ["Условный сценарий"],
-    method: ["Расчёт за 12 месяцев."],
+    method: ["Расчет за 12 месяцев."],
     limits: [],
   };
 }
@@ -206,7 +206,7 @@ it(
     expect(screen.getByText("Снижение среднего запаса")).toBeVisible();
     expect(screen.getByText("Вклад изменения прибыли")).toBeVisible();
     fireEvent.click(screen.getByRole("tab", { name: "По каналам" }));
-    expect(await screen.findByText("Неопределённый канал")).toBeVisible();
+    expect(await screen.findByText("Неопределенный канал")).toBeVisible();
     fireEvent.click(screen.getByRole("tab", { name: "По месяцам" }));
     expect(
       await screen.findByRole("columnheader", { name: "Месяц продаж" }),
@@ -264,7 +264,7 @@ it(
     await choose("Начало периода", "03.2030");
     expect(await screen.findByText("Актуальный результат")).toBeVisible();
     expect(
-      screen.getByText("Для разложения нужны две даты с определённым GMROI."),
+      screen.getByText("Для разложения нужны две даты с определенным GMROI."),
     ).toBeVisible();
     finishOld?.(Response.json(report(period, source, "Устаревший результат")));
     expect(screen.queryByText("Устаревший результат")).not.toBeInTheDocument();
@@ -286,7 +286,7 @@ it(
 );
 
 it(
-  "скачивает оба формата из одного комплекта и показывает сохранённую операцию",
+  "скачивает оба формата из одного комплекта и показывает сохраненную операцию",
   { timeout: 20000 },
   async () => {
     const payloads: unknown[] = [];
@@ -341,7 +341,7 @@ it(
   },
 );
 
-it("отключает отчёты при недоступной или изменившейся выгрузке", async () => {
+it("отключает отчеты при недоступной или изменившейся выгрузке", async () => {
   const fetcher = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
     Response.json({
       available: false,

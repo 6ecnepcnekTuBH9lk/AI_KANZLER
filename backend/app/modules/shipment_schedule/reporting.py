@@ -70,7 +70,7 @@ def formula_into(cell, expression, destination):
 
 def translated_formula(cell, coordinate):
     if not isinstance(cell.value, str) or cell.data_type != "f":
-        raise InputError(f"В {coordinate} нет подтверждённой формулы шаблона.")
+        raise InputError(f"В {coordinate} нет подтвержденной формулы шаблона.")
     try:
         return Translator(cell.value, origin=cell.coordinate).translate_formula(coordinate)
     except (TypeError, TranslatorError) as exc:
@@ -154,7 +154,7 @@ def prepare_patch(source, plan):
             raise InputError("После товарной таблицы есть скрытая строка. Проверьте область добавления.")
         if length and any(area.min_row <= new_last and area.max_row > last for area in sheet.merged_cells):
             raise InputError(
-                "Область добавления пересекает объединённые ячейки. Подготовьте свободные строки."
+                "Область добавления пересекает объединенные ячейки. Подготовьте свободные строки."
             )
         if length and any(area for area in sheet.tables.values() if range_boundaries(area.ref)[3] >= last):
             raise InputError(
@@ -332,7 +332,7 @@ def write_fields(sheet, row, cells, number, fields, mapping, epoch, expected, te
                 f"Ячейка {coord} уже содержит формулу. Измените выбор полей или область добавления."
             )
         if any(coord in area for area in sheet.merged_cells):
-            raise InputError(f"Ячейка {coord} принадлежит объединённой области.")
+            raise InputError(f"Ячейка {coord} принадлежит объединенной области.")
         expected[coord] = value
         if field in DATES:
             if not sheet.cell(template_row or number, column).is_date and not any(
@@ -367,7 +367,7 @@ def export(source, target, plan):
 def verify(source, target, changes, expected, sheet_part, plan):
     with ZipFile(source) as original, ZipFile(target) as final:
         if final.testzip() or original.namelist() != final.namelist():
-            raise IntegrityError("Результат содержит повреждённые или отсутствующие части XLSX.")
+            raise IntegrityError("Результат содержит поврежденные или отсутствующие части XLSX.")
         for name in original.namelist():
             if name not in changes and original.read(name) != final.read(name):
                 raise IntegrityError(f"Изменилась исходная часть XLSX: {name}.")
@@ -396,7 +396,7 @@ def verify(source, target, changes, expected, sheet_part, plan):
             if [etree.tostring(n) for n in old.findall(tag(key))] != [
                 etree.tostring(n) for n in new.findall(tag(key))
             ]:
-                raise IntegrityError(f"Не сохранён исходный элемент структуры {key}.")
+                raise IntegrityError(f"Не сохранен исходный элемент структуры {key}.")
     with open_book(target, data_only=False) as workbook:
         destination = plan["destination"]
         for coordinate, value in expected.items():

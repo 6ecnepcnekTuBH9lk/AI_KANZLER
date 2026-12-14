@@ -398,7 +398,7 @@ function Goals({ data, point }: { data: Analysis; point: Point }) {
           </div>
         ) : (
           <p className="muted">
-            Для факторного анализа нужны две разные даты с определённым TIM.
+            Для факторного анализа нужны две разные даты с определенным TIM.
           </p>
         )}
         <Modeling key={data.source.version + point.date} group={g} />
@@ -496,7 +496,7 @@ function Modeling({ group }: { group: Group }) {
         ))}
         {(stock == null || stock < 0 || windows.some((w) => sales(w) <= 0)) && (
           <p className="muted">
-            Для расчёта TIM нужны неотрицательный запас и положительные продажи
+            Для расчета TIM нужны неотрицательный запас и положительные продажи
             за соответствующее окно.
           </p>
         )}
@@ -580,7 +580,7 @@ const groupColumns: TableColumnsType<Group> = [
           "Продажи за 3 мес. без себестоимости: " + g.missing_sales_count3,
         g.missing_sales_count6 &&
           "Продажи за 6 мес. без себестоимости: " + g.missing_sales_count6,
-        (g.unknown_count3 || g.unknown_count6) && "Неопределённый канал",
+        (g.unknown_count3 || g.unknown_count6) && "Неопределенный канал",
       ]
         .filter(Boolean)
         .join("; ") || "-",
@@ -711,9 +711,9 @@ function Details({ data }: { data: Analysis }) {
     <Card title="Детализация показателей">
       <div className="corporate-section tim-section">
         <label className="tim-caption">
-          Расчётная дата
+          Расчетная дата
           <Select
-            aria-label="Расчётная дата"
+            aria-label="Расчетная дата"
             value={point.date}
             onChange={setDate}
             options={data.points.map((p) => ({

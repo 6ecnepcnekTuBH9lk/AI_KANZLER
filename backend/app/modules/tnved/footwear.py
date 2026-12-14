@@ -125,7 +125,7 @@ def predicate(f, node, source, heading=False):
         value = True if method in allowed else False if method in excluded else None
         result.check(
             value,
-            "верх не соединён с подошвой ниточным/шпилечным/гвоздевым/винтовым/заклепочным способом",
+            "верх не соединен с подошвой ниточным/шпилечным/гвоздевым/винтовым/заклепочным способом",
             source,
         )
         recognized = True

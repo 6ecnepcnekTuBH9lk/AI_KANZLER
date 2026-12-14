@@ -153,6 +153,11 @@ export const modules: readonly Module[] = [
 export const entryModules = modules.filter((module) => !module.childOnly);
 
 export const stockKpiRoute = "/modules/stock_kpi";
+export const wbAdministrationRoute = "/administration/api-wb";
+export const ozonAdministrationRoute = "/administration/api-ozon";
+export const yandexMarketAdministrationRoute = "/administration/api-yandex-market";
+export const lamodaAdministrationRoute = "/administration/api-lamoda";
+export const legacyWbRoute = "/projects/mup-ros";
 
 export function moduleHref(module: Module, jobId?: string | null) {
   return `#${module.route}${jobId ? `?job=${encodeURIComponent(jobId)}` : ""}`;

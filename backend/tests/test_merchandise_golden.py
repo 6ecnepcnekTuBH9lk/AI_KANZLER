@@ -53,6 +53,13 @@ def test_every_real_article_matches_golden(golden_run):
     actual = snapshot(sections["articles"])
     assert len(actual) == len(expected) == 338
     for a, e in zip(actual, expected):
+        # The archived fixture predates the spelling rule for generated comments.
+        if wave := e["second_wave"]:
+            spelling = str.maketrans("ёЁ", "еЕ")
+            for field in ("comment", "user_comment"):
+                if isinstance(wave.get(field), str):
+                    wave[field] = wave[field].translate(spelling)
+            wave["missing_conditions"] = [text.translate(spelling) for text in wave["missing_conditions"]]
         try:
             compare(a, e)
         except AssertionError as error:

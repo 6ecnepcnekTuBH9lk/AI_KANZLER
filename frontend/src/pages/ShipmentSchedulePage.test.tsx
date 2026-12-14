@@ -86,7 +86,7 @@ it("загружает новый справочник и требует явн�
   expect(form.get("supplier")).toBe("SHP");
 });
 
-it("показывает сохранённый черновик, сравнивает правки и ждёт подтверждения", async () => {
+it("показывает сохраненный черновик, сравнивает правки и ждет подтверждения", async () => {
   window.history.replaceState(
     null,
     "",
@@ -250,7 +250,7 @@ it("показывает сохранённый черновик, сравнив
   expect(await screen.findByText("TEST-1")).toBeVisible();
   expect(screen.queryByText("Контроль переноса")).not.toBeInTheDocument();
   expect(
-    screen.queryByRole("link", { name: "Скачать отчёт CSV" }),
+    screen.queryByRole("link", { name: "Скачать отчет CSV" }),
   ).not.toBeInTheDocument();
   expect(
     screen.queryByRole("link", { name: "Скачать протокол решений" }),

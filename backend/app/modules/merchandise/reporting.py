@@ -45,7 +45,7 @@ ARTICLE_COLUMNS = [
     ("recommendation", "Рекомендация"),
     ("owner", "Ответственный"),
     ("review_date", "Контрольная дата"),
-    ("review_window", "Окно проверки без утверждённой даты"),
+    ("review_window", "Окно проверки без утвержденной даты"),
     ("stock", "Остаток"),
 ]
 CATEGORY_COLUMNS = [
@@ -95,9 +95,9 @@ SECOND_COLUMNS = [
     ("target70", "Цель 70%, ед."),
     ("remaining70", "Остаток до цели 70%, ед."),
     ("second_date", "Дата 2-й поставки"),
-    ("second_qty", "Объём 2-й поставки"),
+    ("second_qty", "Объем 2-й поставки"),
     ("weeks", "Недель до поставки"),
-    ("completed_weeks", "Завершённых недель в оценке темпа"),
+    ("completed_weeks", "Завершенных недель в оценке темпа"),
     ("required", "Требуемый темп, ед./нед."),
     ("pace", "Текущий темп, ед./нед."),
     ("pace_ratio", "Фактический темп / требуемый, %"),
@@ -323,13 +323,13 @@ def export(result, sections, path):
     wb.save(path)
     check = load_workbook(path, read_only=False, data_only=True)
     if check.sheetnames != list(SHEETS.values()):
-        raise IntegrityError("Не совпадает состав листов отчёта.")
+        raise IntegrityError("Не совпадает состав листов отчета.")
     forbidden = re_forbidden()
     for ws in check:
         if not ws.freeze_panes or not ws.auto_filter.ref:
             raise IntegrityError("Не сохранены фильтры и закрепление областей.")
         if any(forbidden.search(str(c.value or "")) for c in ws[1]):
-            raise IntegrityError("В пользовательский отчёт попал технический заголовок.")
+            raise IntegrityError("В пользовательский отчет попал технический заголовок.")
     if check["Артикулы"].max_row != len(sections["articles"]) + 1:
         raise IntegrityError("Количество артикулов в Excel не совпало с результатом анализа.")
     check.close()

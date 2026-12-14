@@ -15,12 +15,12 @@ def saved_analysis(directory, options):
     try:
         snapshot = Snapshot(FILENAME, (directory / "source.json").read_bytes(), 0)
         if snapshot.digest != options["version"]:
-            raise InputError("Контрольная сумма сохранённого снимка не совпадает.")
+            raise InputError("Контрольная сумма сохраненного снимка не совпадает.")
         source = parse(snapshot)
     except ExchangeError as exc:
         raise InputError(exc.message) from None
     except OSError:
-        raise InputError("Сохранённый снимок выгрузки недоступен.") from None
+        raise InputError("Сохраненный снимок выгрузки недоступен.") from None
     chosen = (
         {
             "base": date.fromisoformat(options["base"]),

@@ -159,7 +159,7 @@ def report(identifier: str, request: Request, detailed: bool = False):
     with request.app.state.sessions() as db:
         job = require_job(db, identifier, MODULE)
         if job.status != "completed":
-            raise HTTPException(409, "Контрольный отчёт ещё не готов.")
+            raise HTTPException(409, "Контрольный отчет еще не готов.")
         extension = "json" if detailed else "csv"
         filename = job.result.get("report_names", {}).get(extension, f"Проверка переноса.{extension}")
         return FileResponse(

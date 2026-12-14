@@ -173,7 +173,7 @@ def test_pricing_operations_order_and_no_automatic_discount(merchandise_fact, ar
     assert p["decision"] == "снизить цену" and "40%" in p["change"]
     merchandise_fact["repricing_date"] = date(2026, 9, 15)
     p = decisions.pricing(merchandise_fact, m, article_plan, "РИСК", ops, None, date(2026, 10, 4))
-    assert p["decision"] == "наблюдать" and "не подтверждён" in p["reason"]
+    assert p["decision"] == "наблюдать" and "не подтвержден" in p["reason"]
 
 
 def test_synthetic_full_export_and_rebase_regression(commercial_files, tmp_path):

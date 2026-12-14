@@ -125,10 +125,10 @@ def source_values(item, answers, issues, today, target_columns):
                 item,
                 "size_check",
                 "Некорректные числа в основном размерном блоке.",
-                {"accept": "Сохранить подтверждённое количество без расчёта сетки"},
+                {"accept": "Сохранить подтвержденное количество без расчета сетки"},
             )
         distribution = {}
-        warnings.append("Некорректный размерный блок не использован для расчёта.")
+        warnings.append("Некорректный размерный блок не использован для расчета.")
     if distribution and qty is not None and sum(distribution.values()) != qty:
         if read_answer("size_check") != "accept":
             question(
@@ -202,7 +202,7 @@ def source_values(item, answers, issues, today, target_columns):
                 issues,
                 item,
                 "target_currency",
-                "Колонка цены графика без валюты. Подтвердите её валюту.",
+                "Колонка цены графика без валюты. Подтвердите ее валюту.",
                 {currency: currency},
             )
         if qty is not None:
@@ -214,10 +214,10 @@ def source_values(item, answers, issues, today, target_columns):
                         issues,
                         item,
                         "amount_check",
-                        f"Сумма заказа {stated}, расчёт {total} {currency}.",
-                        {"accept": "Подтвердить расчёт по количеству и цене"},
+                        f"Сумма заказа {stated}, расчет {total} {currency}.",
+                        {"accept": "Подтвердить расчет по количеству и цене"},
                     )
-                warnings.append("Исходная сумма отличается от расчётной.")
+                warnings.append("Исходная сумма отличается от расчетной.")
             values[f"amount_{currency}" if f"amount_{currency}" in target_columns else "amount"] = float(
                 total
             )
@@ -247,7 +247,7 @@ def source_values(item, answers, issues, today, target_columns):
                         item,
                         f"omit_{field}",
                         f"В графике нет колонки «{FIELDS[field]}».",
-                        {"accept": "Оставить значение только в контрольном отчёте"},
+                        {"accept": "Оставить значение только в контрольном отчете"},
                     )
             elif field not in IDENTITY and field != "quantity":
                 warnings.append(f"Поле «{FIELDS.get(field, field)}» отсутствует в графике.")

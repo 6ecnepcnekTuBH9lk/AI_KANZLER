@@ -57,7 +57,7 @@ def load_profiles(path, start):
                 else:
                     output[str(article)] = (anchor, profile)
     except (ValueError, KeyError, IndexError) as exc:
-        raise InputError("Эталон отчёта не содержит обязательные заголовки плановых профилей.") from exc
+        raise InputError("Эталон отчета не содержит обязательные заголовки плановых профилей.") from exc
     finally:
         book.close()
     return monthly, weekly
@@ -66,7 +66,7 @@ def load_profiles(path, start):
 def make_plan(plan, category, fact, start, end, profiles, wb):
     if not plan:
         return None, [
-            "Нет строки в утверждённом WB PLAN." if wb else "Нет строки в утверждённом ARTICLE PLAN."
+            "Нет строки в утвержденном WB PLAN." if wb else "Нет строки в утвержденном ARTICLE PLAN."
         ]
     target, base = plan["target"], fact["base"]
     entry = fact["store_date"] or fact["sales_date"] or fact["warehouse_date"]
@@ -242,9 +242,9 @@ def blocking_reasons(metrics, plan, trajectory, plan_notes, fact, control, criti
     if metrics["age"] is not None and metrics["age"] < minimum:
         reasons.append(f"Дней наблюдения: {metrics['age']}, требуется минимум {minimum}.")
     if entry and plan and metrics["deadline"] is None:
-        reasons.append("По актуальному плану не определён индивидуальный конец окна реализации.")
+        reasons.append("По актуальному плану не определен индивидуальный конец окна реализации.")
     if metrics["pace"] is None:
-        reasons.append("Нет четырёх числовых значений продаж завершённых недель для устойчивого темпа.")
+        reasons.append("Нет четырех числовых значений продаж завершенных недель для устойчивого темпа.")
     if metrics["plan_units"] == 0:
         reasons.append("Накопительный PLAN на конец WNN равен нулю.")
     return reasons

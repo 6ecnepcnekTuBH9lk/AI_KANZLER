@@ -13,7 +13,7 @@ LABELS = {
     "first_sales": "Продажи до второй поставки",
     "second_date": "Дата второй поставки",
     "target70": "Цель 70%, ед.",
-    "entry": "Утверждённая дата входа",
+    "entry": "Утвержденная дата входа",
     "warehouse_known": "Известная часть складского остатка",
     "planned_stores": "План магазинов",
 }
@@ -35,7 +35,7 @@ def size_state(f):
         if f.get(k) is not None
     ]
     return {
-        "state": "Подтверждённая проблема"
+        "state": "Подтвержденная проблема"
         if confirmed
         else "Требует проверки"
         if fields
@@ -58,7 +58,7 @@ def diagnose(f, m, p, operations, second, status):
     def add(label, rule, fields, source=None):
         inputs = []
         for key in fields:
-            if source == "Расчёт":
+            if source == "Расчет":
                 inputs.append({"field": key, "value": m.get(key), "source": source})
             else:
                 inputs.append(
@@ -95,11 +95,11 @@ def diagnose(f, m, p, operations, second, status):
     elif sizes["signal"]:
         add(
             "размерная доступность требует проверки",
-            "Агрегатный сигнал без утверждённого порога",
+            "Агрегатный сигнал без утвержденного порога",
             sizes["fields"],
         )
     if operations.get("distribution_ok") is False:
-        add("ошибочное распределение", "Skill §30,40: подтверждённое распределение", ["distribution_ok"])
+        add("ошибочное распределение", "Skill §30,40: подтвержденное распределение", ["distribution_ok"])
     if f.get("warehouse_skew_confirmed") is True or (
         f.get("stores") == 0 and (f.get("warehouse") or f.get("warehouse_known") or 0) > 0
     ):
@@ -120,20 +120,20 @@ def diagnose(f, m, p, operations, second, status):
         ("alternate_channel_needed", "нужен альтернативный канал"),
     ):
         if f.get(field) is True:
-            add(label, "Skill §40: подтверждённая операционная потребность", [field])
+            add(label, "Skill §40: подтвержденная операционная потребность", [field])
     if second and second["risk"]:
         items.append(
             {
                 "diagnosis": "риск второй поставки",
                 "rule": "Skill §31: база FACT × 70%",
                 "inputs": [
-                    {"field": k, "value": second.get(k), "source": "Расчёт второй поставки"}
+                    {"field": k, "value": second.get(k), "source": "Расчет второй поставки"}
                     for k in ("base", "first_sales", "second_date", "pace", "forecast", "target70")
                 ],
             }
         )
     if f.get("store_date") and p and p.get("entry") and f["store_date"] > p["entry"]:
-        add("поздняя поставка", "Skill §18: фактический вход позже утверждённого", ["store_date"])
+        add("поздняя поставка", "Skill §18: фактический вход позже утвержденного", ["store_date"])
         items[-1]["inputs"].append(
             {
                 "field": "entry",
@@ -152,7 +152,7 @@ def diagnose(f, m, p, operations, second, status):
             "избыточная глубина",
             "Skill §25: покрытие превышает оставшееся время",
             ["stock", "pace", "cover", "weeks_remaining"],
-            "Расчёт",
+            "Расчет",
         )
     if f.get("seasonality_confirmed") is True:
         add("сезонность", "Skill §40: подтверждение источника", ["seasonality_confirmed"])
@@ -165,7 +165,7 @@ def diagnose(f, m, p, operations, second, status):
             missing.append("Не подтверждено устранение/отсутствие проблемы: " + label)
     if f.get("distribution") is not None and f.get("distribution_ok") is None:
         missing.append(
-            "Для коэффициента распределения нет утверждённого порога; сам коэффициент не доказывает ошибку."
+            "Для коэффициента распределения нет утвержденного порога; сам коэффициент не доказывает ошибку."
         )
     if not sizes["core_sizes_confirmed"]:
         missing.append(sizes["limitation"])
@@ -188,7 +188,7 @@ def diagnose(f, m, p, operations, second, status):
             label,
             "Skill §34–40: итог оценки и достаточность доказательств",
             ["execution", "forecast", "season_plan", "pace", "age"],
-            "Расчёт",
+            "Расчет",
         )
     # Dates are converted here so API persistence and JSON fixtures share one representation.
     for item in items:

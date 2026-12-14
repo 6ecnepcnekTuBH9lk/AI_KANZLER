@@ -47,7 +47,7 @@ def run(files, options, output_dir, progress, sessions=None):
     summary.update(
         title=TITLE, started_at=started.isoformat(), message=reporting.VERDICTS[summary["verdict"]][0]
     )
-    progress(80, "Формирование и проверка отчётов RU и EN")
+    progress(80, "Формирование и проверка отчетов RU и EN")
     sources = {role: file.original_name for role, (file, _) in mapping.items()}
     day = report_day()
     output = reporting.export_reports(output_dir, summary, sections, sources, started.astimezone(MOSCOW))

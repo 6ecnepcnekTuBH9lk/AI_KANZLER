@@ -82,7 +82,7 @@ function report(ids = ["a"]) {
       warnings: ["Есть закупки без себестоимости"],
       groups: { Одежда: [last] },
       channels: {
-        total: [{ ...metric, code: 9, name: "Неопределённый канал", share: 1 }],
+        total: [{ ...metric, code: 9, name: "Неопределенный канал", share: 1 }],
         steps: {},
       },
     })),
@@ -159,7 +159,7 @@ it(
     ).toBeVisible();
     fireEvent.click(screen.getByRole("tab", { name: "По каналам" }));
     expect(
-      within(detail).getByText("Неопределённый канал (9) учтён в итогах."),
+      within(detail).getByText("Неопределенный канал (9) учтен в итогах."),
     ).toBeVisible();
     await choosePrevious();
     await waitFor(() => expect(requested).toContainEqual(["a", "b"]));
@@ -269,7 +269,7 @@ it("показывает проблемы каталога и отключает
 });
 
 it(
-  "скачивает каждый запрошенный формат из одной операции и открывает сохранённый снимок",
+  "скачивает каждый запрошенный формат из одной операции и открывает сохраненный снимок",
   { timeout: 12000 },
   async () => {
     const exports: string[] = [];

@@ -412,7 +412,7 @@ def test_real_57_semantic_golden(expected):
     explanation = f"Breaking regression at row {expected['row']}: {expected['reviewed_decision']}; got {result['code']} {result['comment']}"
     assert result["code"] == expected["code"], explanation
     if expected["status"] == "CONFIRMED":
-        assert result["status"] == "Код определён" and result["evidence"]
+        assert result["status"] == "Код определен" and result["evidence"]
         assert len([c for c in result["candidates"] if c["verdict"] == "match"]) == 1
         assert all(c["verdict"] == "excluded" for c in result["candidates"] if c["code"] != result["code"])
     else:

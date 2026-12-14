@@ -34,7 +34,8 @@ import { modules, moduleHref, type ModuleId } from "./config/modules";
 import { HomePage } from "./pages/HomePage";
 import { HistoryPage } from "./pages/HistoryPage";
 import { ProjectsPage } from "./pages/ProjectsPage";
-import { stockKpiRoute } from "./config/modules";
+import { lamodaAdministrationRoute, legacyWbRoute, ozonAdministrationRoute, stockKpiRoute, wbAdministrationRoute, yandexMarketAdministrationRoute } from "./config/modules";
+import { ConnectionSettingsCard } from "./pages/ConnectionSettings";
 
 const { Title, Text } = Typography;
 const tabs = [
@@ -356,7 +357,7 @@ export function Details({
                 key: "confirmation",
                 label: "Основание решения",
                 children:
-                  row.confirmation || row.comment || "Код не подтверждён",
+                  row.confirmation || row.comment || "Код не подтвержден",
               },
               {
                 key: "existing",
@@ -373,7 +374,7 @@ export function Details({
                     {row.evidence.description}
                   </a>
                 ) : (
-                  "Код не подтверждён"
+                  "Код не подтвержден"
                 ),
               },
             ]}
@@ -532,11 +533,11 @@ export function Details({
                 column={2}
                 items={[
                   ["second_date", "Дата поставки"],
-                  ["second_qty", "Объём, ед."],
-                  ["first_sales", "Подтверждённый факт партии, ед."],
-                  ["forecast", "Подтверждённый прогноз, ед."],
+                  ["second_qty", "Объем, ед."],
+                  ["first_sales", "Подтвержденный факт партии, ед."],
+                  ["forecast", "Подтвержденный прогноз, ед."],
                   ["scenario_forecast", "Условный прогноз, ед."],
-                  ["risk", "Подтверждённый риск"],
+                  ["risk", "Подтвержденный риск"],
                   ["scenario_risk", "Условный риск"],
                   ["decision", "Решение"],
                 ].map(([key, label]) => ({
@@ -682,13 +683,13 @@ export function Summary({ result }: { result: DataRow }) {
           Период плана: {format(result.season_start)} -{" "}
           {format(result.season_end)}.{" "}
           {result.control_week
-            ? "Накопительный факт учитывает подтверждённые продажи до начала сезона со дня входа артикула."
+            ? "Накопительный факт учитывает подтвержденные продажи до начала сезона со дня входа артикула."
             : "Предсезонные продажи учитываются отдельно."}
         </p>
         <p className="muted">
           План на дату доступен для {s.planned_count} из {s.count} артикулов.
           Суммы показаны по известным данным с покрытием; неизвестные значения
-          не заменены нулём.
+          не заменены нулем.
         </p>
         {result.operational_snapshot_date && (
           <p className="muted">
@@ -714,7 +715,7 @@ export function Summary({ result }: { result: DataRow }) {
           </Space>
         </Card>
       )}
-      <Card title="Расчёт по доступным данным">
+      <Card title="Расчет по доступным данным">
         <Space wrap>
           {Object.entries(s.coverage || {}).map(([key, value]) => {
             const c = value as DataRow;
@@ -1074,7 +1075,8 @@ function SettingsPage() {
   }, []);
   return (
     <>
-      <PageHeader title="Настройки" />
+      <PageHeader title="Настройки" department="Администрирование" />
+      <ConnectionSettingsCard />
       {error && <Alert type="error" title={error} />}
       <Card title="Параметры локальной платформы">
         {settings ? (
@@ -1157,9 +1159,19 @@ const StockKpiPage = lazy(() =>
   })),
 );
 const SalesChart = lazy(() => import("./pages/SalesChart"));
+const WildberriesPage = lazy(() => import("./pages/WildberriesPage"));
+const OzonPage = lazy(() => import("./pages/OzonPage"));
+const LamodaPage = lazy(() => import("./pages/LamodaPage"));
+const YandexMarketPage = lazy(() => import("./pages/YandexMarketPage"));
 
 export default function App() {
-  const { path, jobId } = useRoute();
+  const { path: requestedPath, jobId } = useRoute();
+  const path = requestedPath === legacyWbRoute ? wbAdministrationRoute : requestedPath;
+  useEffect(() => {
+    if (requestedPath === legacyWbRoute) {
+      window.location.replace(`#${wbAdministrationRoute}${jobId ? `?job=${encodeURIComponent(jobId)}` : ""}`);
+    }
+  }, [requestedPath, jobId]);
   const activeModule = modules.find((module) => module.route === path);
   const RunPage = runPages[activeModule?.id ?? "merchandise"];
   const [lastJobs, setLastJobs] = useState<Partial<Record<ModuleId, string>>>(
@@ -1213,6 +1225,14 @@ export default function App() {
           />
         ) : path === "/projects" ? (
           <ProjectsPage />
+        ) : path === wbAdministrationRoute ? (
+          <WildberriesPage jobId={jobId} />
+        ) : path === ozonAdministrationRoute ? (
+          <OzonPage jobId={jobId} />
+        ) : path === lamodaAdministrationRoute ? (
+          <LamodaPage jobId={jobId} />
+        ) : path === yandexMarketAdministrationRoute ? (
+          <YandexMarketPage jobId={jobId} />
         ) : path === "/history" ? (
           <HistoryPage
             onCleared={(deletedIds) => {

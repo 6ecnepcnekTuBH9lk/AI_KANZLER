@@ -60,11 +60,11 @@ def parse(source: Snapshot) -> Season:
     if data.total != len(data.rows):
         raise ExchangeError("row_count", "Количество строк не совпадает с метаданными.")
     if data.base > data.calculated:
-        raise ExchangeError("invalid_dates", "Базовая дата позже даты расчёта.")
+        raise ExchangeError("invalid_dates", "Базовая дата позже даты расчета.")
     groups = defaultdict(list)
     for row in data.rows:
         if row.season != data.season or row.calculated != data.calculated:
-            raise ExchangeError("row_metadata", "Сезон или дата расчёта строки не совпадают с выгрузкой.")
+            raise ExchangeError("row_metadata", "Сезон или дата расчета строки не совпадают с выгрузкой.")
         groups[row.nos, row.number].append(row)
     deliveries = {}
     for key, points in groups.items():
@@ -78,7 +78,7 @@ def _validate_points(points: list[Point], data: Export):
     first = points[0]
     metadata = ("supplier_code", "supplier", "first_receipt", "quantity", "suppliers_per_key")
     if [point.step for point in points] != list(range(len(points))):
-        raise ExchangeError("invalid_steps", "Есть дубли или пропуски расчётных шагов поставки.")
+        raise ExchangeError("invalid_steps", "Есть дубли или пропуски расчетных шагов поставки.")
     try:
         start = first.first_receipt.replace(hour=0, minute=0, second=0, microsecond=0) + timedelta(days=1)
         previous = None
@@ -97,9 +97,9 @@ def _validate_points(points: list[Point], data: Export):
                 raise ExchangeError("invalid_points", "Даты, возраст или порядок точек поставки некорректны.")
             previous = point.point_date
     except OverflowError:
-        raise ExchangeError("invalid_points", "Дата расчётной точки вне допустимого диапазона.") from None
+        raise ExchangeError("invalid_points", "Дата расчетной точки вне допустимого диапазона.") from None
     if points[-1].point_date != data.calculated:
-        raise ExchangeError("last_point", "Последняя точка поставки не совпадает с датой расчёта.")
+        raise ExchangeError("last_point", "Последняя точка поставки не совпадает с датой расчета.")
 
 
 def discover(exchange: Exchange):

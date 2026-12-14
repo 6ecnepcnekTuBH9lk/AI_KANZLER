@@ -977,8 +977,8 @@ input:focus-visible {
   color: var(--kanzler-muted);
 }
 .ved-operation-error {
-  flex: 1 1 220px;
   min-width: 0;
+  max-width: 100%;
 }
 .ved-operation-error summary {
   cursor: pointer;
@@ -1584,4 +1584,120 @@ label.tim-detail-filter {
 
 .aged-results .tim-legend {
   margin-top: 12px;
+}
+.wb-source-options.ant-checkbox-group {
+  display: inline-grid;
+  grid-template-rows: repeat(var(--source-rows, 4), auto);
+  grid-auto-flow: column;
+  gap: 8px 16px;
+}
+.wb-form-label {
+  color: inherit;
+  font-size: 15px;
+  font-style: italic;
+}
+.wb-period-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px 18px;
+}
+.wb-date-pair {
+  display: grid;
+  align-items: center;
+  grid-template-columns: max-content minmax(130px, 160px);
+  gap: 8px 12px;
+}
+.wb-finance-period.ant-form-item {
+  width: min(100%, 260px);
+  margin: 14px 0 0;
+}
+.connection-settings-card {
+  margin-bottom: var(--module-block-gap);
+}
+.connection-settings-card .ant-alert {
+  margin-bottom: 12px;
+}
+.connection-settings-form {
+  display: grid;
+  gap: 12px;
+  max-width: 700px;
+}
+.connection-settings-form > .ant-btn {
+  justify-self: end;
+}
+.connection-settings-group {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.connection-settings-group legend {
+  margin-bottom: 6px;
+  font-weight: 600;
+}
+.marketplace-shop-select.ant-form-item {
+  width: min(100%, 340px);
+}
+.marketplace-shops-heading {
+  font-size: 14px;
+  margin: 0;
+}
+.connection-setting {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+.home-connection-warning {
+  margin-bottom: var(--module-block-gap);
+}
+.home-connection-warning p {
+  margin: 0 0 4px;
+}
+@media (max-width: 600px) {
+  .wb-source-options.ant-checkbox-group {
+    grid-template-rows: none;
+    grid-auto-flow: row;
+  }
+  .connection-settings-group {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.wb-history-card > .ant-card-head .ant-card-head-wrapper {
+  column-gap: 12px;
+}
+.wb-history-actions {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.wb-history-text {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+@media (max-width: 660px) {
+  .wb-history-card > .ant-card-head .ant-card-head-wrapper {
+    flex-wrap: wrap;
+    row-gap: 8px;
+    padding-block: 8px;
+  }
+  .wb-history-card > .ant-card-head .ant-card-extra {
+    max-width: 100%;
+  }
+}
+.wb-history-downloads {
+  display: flex;
+  justify-content: flex-end;
+}
+.wb-json-preview {
+  overflow: auto;
+  max-height: 50vh;
+  padding: 12px;
+  background: #f6f4f0;
 }

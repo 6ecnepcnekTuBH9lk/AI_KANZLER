@@ -16,7 +16,7 @@ SOURCES = {
 }
 VERDICTS = {
     "match": (
-        "Количество товара во всех трёх документах совпадает, расхождений не обнаружено.",
+        "Количество товара во всех трех документах совпадает, расхождений не обнаружено.",
         "Product quantities match across all three documents. No discrepancies were found.",
     ),
     "mismatch": (
@@ -64,7 +64,7 @@ MESSAGES = {
         "The product row total differs from the sum of its sizes.",
     ),
     "box_total": (
-        "Итог коробки отличается от суммы её товарных строк или размеров.",
+        "Итог коробки отличается от суммы ее товарных строк или размеров.",
         "The carton total differs from the sum of its product rows or sizes.",
     ),
     "document_total": (
@@ -325,18 +325,18 @@ def export_check(path, start, expected):
     book = load_workbook(path, data_only=True)
     try:
         if len(book.worksheets) != 3:
-            raise IntegrityError("В Excel-отчёте должны быть три листа.")
+            raise IntegrityError("В Excel-отчете должны быть три листа.")
         for sheet, header, rows in zip(book, (start, 1, 1), expected, strict=True):
             column = get_column_letter(sheet.max_column)
             if (
                 sheet.freeze_panes != f"A{header + 1}"
                 or sheet.auto_filter.ref != f"A{header}:{column}{header + len(rows)}"
             ):
-                raise IntegrityError("Не удалось проверить фильтры и закрепление в отчёте.")
+                raise IntegrityError("Не удалось проверить фильтры и закрепление в отчете.")
             for position, row in enumerate(rows, header + 1):
                 actual = tuple(sheet.cell(position, i).value for i in range(1, len(row) + 1))
                 if actual != tuple(None if value == "" else value for value in row):
-                    raise IntegrityError("Контрольные значения Excel-отчёта не совпадают.")
+                    raise IntegrityError("Контрольные значения Excel-отчета не совпадают.")
     finally:
         book.close()
 

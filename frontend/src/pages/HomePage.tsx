@@ -10,6 +10,7 @@ import {
 } from "../config/modules";
 import { projects } from "../config/projectRoadmap";
 import { Operations } from "./Operations";
+import { MissingConnectionSettings } from "./ConnectionSettings";
 
 export function HomePage({
   lastJobs,
@@ -22,6 +23,7 @@ export function HomePage({
         title="Рабочее пространство"
         description="Инструменты анализа и автоматизации процессов KANZLER"
       />
+      <MissingConnectionSettings />
       <section className="home-section" aria-labelledby="available-tools">
         <h2 id="available-tools" tabIndex={-1}>
           Доступные инструменты

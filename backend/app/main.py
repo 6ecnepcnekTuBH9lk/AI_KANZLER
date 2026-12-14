@@ -1,5 +1,6 @@
 import logging
 from contextlib import ExitStack, asynccontextmanager
+from functools import partial
 from hashlib import sha256
 
 from alembic import command
@@ -16,10 +17,12 @@ from app.core.exceptions import BusinessError
 from app.core.jobs import JobExecutor
 from app.modules.certificates.router import router as certificates_router
 from app.modules.certificates.service import run as certificates_run
+from app.modules.lamoda_diagnostics.router import router as lamoda_router
 from app.modules.merchandise.router import router as merchandise_router
 from app.modules.merchandise.service import run as merchandise_run
 from app.modules.order_invoice_reconciliation.router import router as order_invoice_router
 from app.modules.order_invoice_reconciliation.service import run as order_invoice_run
+from app.modules.ozon_diagnostics.router import router as ozon_router
 from app.modules.shipment_documents.router import router as shipment_documents_router
 from app.modules.shipment_documents.service import run as shipment_documents_run
 from app.modules.shipment_schedule.router import router as shipment_schedule_router
@@ -39,15 +42,26 @@ from app.modules.stock_kpi.seasonal_gmroi.router import router as seasonal_gmroi
 from app.modules.stock_kpi.seasonal_gmroi.service import run as seasonal_gmroi_run
 from app.modules.tnved.router import router as tnved_router
 from app.modules.tnved.service import run as tnved_run
+from app.modules.wildberries_diagnostics.router import router as wildberries_router
+from app.modules.wildberries_diagnostics.service import run_with_credentials as wildberries_run
+from app.modules.wildberries_diagnostics.storage import ExportPool, ExportStorage
+from app.modules.yandex_market_diagnostics.router import router as yandex_market_router
+from app.shared.administration import router as administration_router
 from app.shared.api import router as shared_router
+from app.shared.connection_settings import ConnectionSettings
 from app.shared.exchange import Exchange, is_unc
 from app.shared.files import FileService
+from app.shared.marketplaces.lamoda.client import LamodaClient
+from app.shared.marketplaces.ozon.client import OzonClient
+from app.shared.marketplaces.wildberries.client import WildberriesClient
+from app.shared.marketplaces.yandex_market.client import YandexMarketClient
+from app.shared.models import WB_DIAGNOSTIC_MODULE
 
 
 def create_app(settings=None, services=None):
     settings = settings or Settings.from_env()
     runners = (
-        services
+        dict(services)
         if services is not None
         else {
             "tnved": tnved_run,
@@ -81,7 +95,17 @@ def create_app(settings=None, services=None):
             with engine.begin() as connection:
                 cfg.attributes["connection"] = connection
                 command.upgrade(cfg, "head")
-            exchange_dir, exchange_report = settings.resolve_exchange()
+            connections = ConnectionSettings(
+                sessions,
+                settings.wb_api_token,
+                settings.ozon_client_id,
+                settings.ozon_api_key,
+                settings.yandex_market_key,
+                lamoda=settings.lamoda,
+            )
+            app.state.connections = connections
+            smb_overrides = connections.smb_overrides()
+            exchange_dir, exchange_report = settings.resolve_exchange(smb_overrides)
             exchange_logger = logging.getLogger("app.exchange")
             exchange_logger.setLevel(logging.INFO)
             identity = process_identity()
@@ -101,10 +125,50 @@ def create_app(settings=None, services=None):
                 is_unc(exchange_dir) and status not in {"readable", "incomplete"}
             ) or status == "invalid_path":
                 startup_error = status
-            app.state.exchange = Exchange(exchange_dir, settings.max_upload_bytes, startup_error)
+            app.state.exchange = Exchange(
+                exchange_dir,
+                settings.max_upload_bytes,
+                startup_error,
+                smb_overrides,
+                connections.smb_overrides,
+            )
             app.state.settings, app.state.sessions = settings, sessions
             app.state.files = FileService(settings, sessions)
-            app.state.jobs = JobExecutor(settings, sessions, runners)
+            app.state.wildberries = WildberriesClient(settings.wb_api_token)
+            cleanup.callback(app.state.wildberries.close)
+            app.state.ozon = OzonClient() if settings.ozon_diagnostics else None
+            if app.state.ozon is not None:
+                cleanup.callback(app.state.ozon.close)
+            app.state.yandex_market = YandexMarketClient() if settings.yandex_market_diagnostics else None
+            if app.state.yandex_market is not None:
+                cleanup.callback(app.state.yandex_market.close)
+            app.state.lamoda = LamodaClient() if settings.lamoda_diagnostics else None
+            if app.state.lamoda is not None:
+                cleanup.callback(app.state.lamoda.close)
+            active_limits = [settings.wb_limits]
+            if settings.ozon_diagnostics:
+                active_limits.append(settings.ozon_limits)
+            if settings.yandex_market_diagnostics:
+                active_limits.append(settings.yandex_market_limits)
+            if settings.lamoda_diagnostics:
+                active_limits.append(settings.lamoda_limits)
+            export_pool = ExportPool(
+                min(limits.active_bytes for limits in active_limits),
+                max(limits.disk_reserve_bytes for limits in active_limits),
+            )
+            app.state.ozon_storage = ExportStorage(settings.ozon_limits, export_pool)
+            app.state.yandex_market_storage = ExportStorage(settings.yandex_market_limits, export_pool)
+            app.state.lamoda_storage = ExportStorage(settings.lamoda_limits, export_pool)
+            job_runners = {
+                **runners,
+                WB_DIAGNOSTIC_MODULE: partial(
+                    wildberries_run,
+                    app.state.wildberries,
+                    connections.wb_token,
+                    storage=ExportStorage(settings.wb_limits, export_pool),
+                ),
+            }
+            app.state.jobs = JobExecutor(settings, sessions, job_runners)
             cleanup.callback(app.state.jobs.close)
             app.state.jobs.recover()
             yield
@@ -163,6 +227,11 @@ def create_app(settings=None, services=None):
         }
 
     app.include_router(shared_router)
+    app.include_router(administration_router)
+    app.include_router(wildberries_router)
+    app.include_router(ozon_router)
+    app.include_router(yandex_market_router)
+    app.include_router(lamoda_router)
     app.include_router(gmroi_router)
     app.include_router(seasonal_gmroi_router)
     app.include_router(corporate_gmroi_router)

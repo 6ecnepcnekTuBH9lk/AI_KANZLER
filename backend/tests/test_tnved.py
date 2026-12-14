@@ -206,7 +206,7 @@ def test_excel_preserves_all_parts_values_styles_existing_and_comments(tmp_path,
             }
         return {
             "code": "6105100000",
-            "status": "Код определён",
+            "status": "Код определен",
             "comment": "",
             "evidence": evidence(),
             "candidates": [],
@@ -245,7 +245,7 @@ def test_output_columns_exist_even_when_all_succeed(tmp_path, monkeypatch):
         "classify",
         lambda self, f: {
             "code": "6105100000",
-            "status": "Код определён",
+            "status": "Код определен",
             "comment": "",
             "evidence": evidence(),
             "candidates": [],
@@ -313,7 +313,7 @@ def test_explicit_verification_preserves_formula_and_reports_unproven(tmp_path, 
         "classify",
         lambda self, f: {
             "code": "6105100000",
-            "status": "Код определён",
+            "status": "Код определен",
             "comment": "",
             "evidence": evidence(),
             "candidates": [],
@@ -328,7 +328,7 @@ def test_explicit_verification_preserves_formula_and_reports_unproven(tmp_path, 
     )
     item = sections["items"][0]
     assert item["code"] is None and item["proposed_code"] == "6105100000"
-    assert item["status"] == "Исходный код не подтверждён"
+    assert item["status"] == "Исходный код не подтвержден"
     assert item["existing_verification"]["status"] == "UNPROVEN"
     wb = load_workbook(out)
     assert wb.active["F2"].value == '=TEXT(6105100000,"0")'
@@ -368,7 +368,7 @@ def test_existing_code_verified_separately_not_erased_when_unproven(tmp_path, mo
     assert sections["items"][0]["existing_verification"]["status"] == "UNPROVEN"
     wb = load_workbook(out)
     assert wb.active["F2"].value == "6105100000"
-    assert "не подтверждён" in wb.active["H2"].value
+    assert "не подтвержден" in wb.active["H2"].value
     wb.close()
 
 

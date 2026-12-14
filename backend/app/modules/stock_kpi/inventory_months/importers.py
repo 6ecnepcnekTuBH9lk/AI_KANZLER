@@ -77,7 +77,7 @@ def parse(snapshot, *, live=False):
             object_pairs_hook=object_fields,
         )
     except (ValueError, RecursionError):
-        raise ExchangeError("invalid_json", "Файл TIM.json повреждён или не является JSON UTF-8.") from None
+        raise ExchangeError("invalid_json", "Файл TIM.json поврежден или не является JSON UTF-8.") from None
     version = obj.get("ВерсияСхемы") if isinstance(obj, dict) else None
     if type(version) is int and version not in (1, 2):
         invalid("Версия схемы TIM.json не поддерживается.", "schema_version")
@@ -103,7 +103,7 @@ def parse(snapshot, *, live=False):
         or (not legacy and d.last != d.exported.date().replace(day=1))
         or len(d.rows) != d.row_count
     ):
-        invalid("Неполная история TIM, повторяющиеся даты или несогласованные счётчики.")
+        invalid("Неполная история TIM, повторяющиеся даты или несогласованные счетчики.")
     for day, p in points.items():
         try:
             boundaries = add_months(day, -3), add_months(day, -6)
@@ -140,7 +140,7 @@ def parse(snapshot, *, live=False):
         if len(rows[day]) != p.count or {row.group for row in rows[day]} != set(GROUPS):
             invalid(f"Неполный набор групп или неверное число строк на {day:%d.%m.%Y}.")
     if diagnostics(rows) != d.diagnostics.model_dump(exclude={"warnings"}):
-        invalid("Диагностические счётчики TIM не совпадают с содержимым выгрузки.")
+        invalid("Диагностические счетчики TIM не совпадают с содержимым выгрузки.")
     return Source(snapshot, d, dict(rows))
 
 

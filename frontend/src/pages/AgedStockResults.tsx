@@ -505,7 +505,7 @@ function Factors({ data }: { data: Analysis }) {
   if (!factor)
     return (
       <Card title="Факторный анализ">
-        <p>Для сравнения нужны две расчётные даты.</p>
+        <p>Для сравнения нужны две расчетные даты.</p>
       </Card>
     );
   const summary = [
@@ -843,7 +843,7 @@ export function AgedStockResults({ data }: { data: Analysis }) {
           ))}
         </ol>
       </Card>
-      <Card title="Методика расчёта">
+      <Card title="Методика расчета">
         <ul>
           {data.method.map((value) => (
             <li key={value}>{value}</li>

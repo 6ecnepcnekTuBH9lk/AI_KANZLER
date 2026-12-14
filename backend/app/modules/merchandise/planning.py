@@ -16,10 +16,10 @@ def build_plan(plan, category, base, start, end):
     warnings = []
     if plan is None:
         if not category:
-            return None, ["Нет утверждённого поартикульного плана или точного категорийного норматива."]
+            return None, ["Нет утвержденного поартикульного плана или точного категорийного норматива."]
         plan = category
         warnings.append(
-            "Индивидуальный план отсутствует: применён точный категорийный норматив согласно уточнению пользователя."
+            "Индивидуальный план отсутствует: применен точный категорийный норматив согласно уточнению пользователя."
         )
     target = plan["target"]
     if target is None and plan.get("target_raw"):
@@ -31,7 +31,7 @@ def build_plan(plan, category, base, start, end):
     if target is None or not 0 < target <= 1:
         return None, ["Отсутствует или некорректен целевой процент реализации сезона."]
     if base is None or base <= 0:
-        return None, ["Для расчёта плана нужен положительный начальный остаток."]
+        return None, ["Для расчета плана нужен положительный начальный остаток."]
     source = plan
     if plan.get("invalid_months"):
         return None, ["Месячная форма содержит нечисловое значение; категорийная замена не выполнена."]
@@ -57,7 +57,7 @@ def build_plan(plan, category, base, start, end):
             for d in interval:
                 daily[d] = (cumulative - previous) / len(interval)
             previous, previous_date = cumulative, week_end + timedelta(days=1)
-        warnings.append("Внутри официальной недели план распределён равномерно для контрольной даты.")
+        warnings.append("Внутри официальной недели план распределен равномерно для контрольной даты.")
     else:
         if not any(v is not None for v in source["months"].values()) and category:
             source = category
@@ -70,7 +70,7 @@ def build_plan(plan, category, base, start, end):
             return None, warnings + ["Отсутствует, неполна или некорректна месячная форма плана."]
         shares = [target * v / sum(values) for v in values]
         if source["month_mode"] == "pct" and abs(sum(values) - target) > 1e-6:
-            warnings.append("Полная месячная форма нормирована на утверждённый целевой процент реализации.")
+            warnings.append("Полная месячная форма нормирована на утвержденный целевой процент реализации.")
         daily = {}
         for (year, month), share in zip(month_keys, shares):
             interval = list(
@@ -85,7 +85,7 @@ def build_plan(plan, category, base, start, end):
     if deadline and deadline < end and any(v > 0 for d, v in daily.items() if d > deadline):
         warnings.append(
             "План содержит продажи после нормативного срока реализации. Кривая сохранена из источника; "
-            "срок прогноза не продлён. Требуется согласовать план и срок."
+            "срок прогноза не продлен. Требуется согласовать план и срок."
         )
     weekly = []
     for d in days(start, end):

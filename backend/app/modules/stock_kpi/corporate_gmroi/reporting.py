@@ -349,7 +349,7 @@ def word(path, analysis, excel_name):
         + percent(latest["inventory_reduction"])
         + "."
     )
-    document.add_paragraph("Это альтернативные способы расчёта при фиксированных исходных условиях.")
+    document.add_paragraph("Это альтернативные способы расчета при фиксированных исходных условиях.")
     for title, items in (
         ("Аналитические выводы", analysis["conclusions"]),
         ("Что влияет на достижение цели", analysis["sensitivities"]),

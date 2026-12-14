@@ -132,9 +132,9 @@ def compare_material(actual, scope):
                     and given <= set.union(*groups)
                     and all(given & group for group in groups)
                 ):
-                    return "COMPATIBLE", "Состав соответствует отдельной разрешённой смеси."
+                    return "COMPATIBLE", "Состав соответствует отдельной разрешенной смеси."
             elif len(given) == 1 and given <= allowed_fibers(clause):
                 return "COMPATIBLE", "Материал отдельно указан в записи."
         if has_mixture:
-            return "UNKNOWN", "Сочетание материалов не подтверждено для отдельной разрешённой смеси."
+            return "UNKNOWN", "Сочетание материалов не подтверждено для отдельной разрешенной смеси."
     return "COMPATIBLE", "Материалы входят в область действия записи."

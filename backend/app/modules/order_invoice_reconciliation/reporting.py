@@ -155,12 +155,12 @@ def verify(path, tabs, counts):
     book = load_workbook(path)
     try:
         if book.sheetnames != list(tabs):
-            raise IntegrityError("Листы Excel-отчёта не прошли контроль.")
+            raise IntegrityError("Листы Excel-отчета не прошли контроль.")
         for sheet, count in zip(book, counts, strict=True):
             expected = f"A1:{get_column_letter(sheet.max_column)}{count + 1}"
             if sheet.auto_filter.ref != expected or sheet.freeze_panes != "A2" or sheet.max_row != count + 1:
-                raise IntegrityError("Размеры, автофильтры или закрепление Excel-отчёта не прошли контроль.")
+                raise IntegrityError("Размеры, автофильтры или закрепление Excel-отчета не прошли контроль.")
             if any(cell.data_type in {"f", "e"} for row in sheet.iter_rows() for cell in row):
-                raise IntegrityError("В Excel-отчёте найдено неожиданное вычисляемое или ошибочное значение.")
+                raise IntegrityError("В Excel-отчете найдено неожиданное вычисляемое или ошибочное значение.")
     finally:
         book.close()

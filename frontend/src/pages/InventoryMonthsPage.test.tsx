@@ -157,7 +157,7 @@ async function choose(label: string, value: string) {
   fireEvent.keyDown(select, { key: "Escape" });
 }
 
-it("сохраняет базу при смене периода и обновлении и предупреждает о её исчезновении", async () => {
+it("сохраняет базу при смене периода и обновлении и предупреждает о ее исчезновении", async () => {
   let catalog = source;
   type Dates = Analysis["period"] & { base: string };
   const requests: Dates[] = [];
@@ -316,7 +316,7 @@ it("показывает одинаковые блоки TIM в одной ко�
   const heading = await screen.findByText("Итоговые показатели");
   const card = heading.closest<HTMLElement>(".ant-card")!;
   const summary = within(card);
-  expect(summary.queryByText(/Расчётных точек|На 01\./)).toBeNull();
+  expect(summary.queryByText(/Расчетных точек|На 01\./)).toBeNull();
   expect(card).not.toHaveTextContent("мес.");
   const windows = card.querySelector(".tim-summary-windows")!;
   expect(
@@ -378,5 +378,5 @@ it("классифицирует моделируемый TIM на числов�
   expect(modeledGoal(8.5, base).status).toBe("В цели");
   expect(modeledGoal(8.51, base).status).toBe("Не достигнута");
   expect(modeledGoal(7.99, base).status).toBe("Сильнее цели");
-  expect(modeledGoal(null, base).status).toBe("Не определён");
+  expect(modeledGoal(null, base).status).toBe("Не определен");
 });

@@ -26,7 +26,7 @@ def calendar(day):
 def classifications(source, first, last, overrides):
     dates = source.rows
     if first not in dates or last not in dates or first > last:
-        raise InputError("Выберите даты в пределах расчётного ряда Aged Stock.")
+        raise InputError("Выберите даты в пределах расчетного ряда Aged Stock.")
     if set(overrides) - dates.keys():
         raise InputError("Одна из дат настройки отсутствует в выгрузке.")
     result = {}

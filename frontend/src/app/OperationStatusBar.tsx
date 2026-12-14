@@ -37,13 +37,20 @@ export function OperationStatusBar({
   submitting,
   loading,
   startedAt,
+  timeZone,
+  formatMessage = (value) => value,
 }: {
-  job: Job | null;
+  job: Pick<Job, "status" | "created_at" | "finished_at" | "message" | "progress" | "error"> | null;
   error?: string;
   submitting?: boolean;
   loading?: boolean;
   startedAt?: string;
+  timeZone?: string;
+  formatMessage?: (value: string) => string;
 }) {
+  const dateTime = timeZone
+    ? new Intl.DateTimeFormat("ru-RU", { dateStyle: "short", timeStyle: "short", timeZone })
+    : localDateTime;
   const failed = !submitting && (Boolean(error) || job?.status === "failed");
   const state = submitting
     ? "Запуск"
@@ -55,7 +62,7 @@ export function OperationStatusBar({
   // The executor records creation (before queuing) and completion, but no start time.
   const created = submitting ? null : timestamp(job?.created_at);
   const started = submitting ? null : timestamp(startedAt);
-  const finished = state === "completed" ? timestamp(job?.finished_at) : null;
+  const finished = state === "completed" || (timeZone && failed) ? timestamp(job?.finished_at) : null;
   const seconds =
     started && finished
       ? Math.floor((finished.getTime() - started.getTime()) / 1000)
@@ -91,22 +98,26 @@ export function OperationStatusBar({
       <span className="muted">Статус</span>
       <Status value={state} />
       {failure ? (
-        <details className="ved-operation-error">
-          <summary>{failure}</summary>
-        </details>
+        <>
+          <details className="ved-operation-error">
+            <summary>{formatMessage(failure)}</summary>
+          </details>
+          {timeZone && created && <OperationMeta>Создано: <time dateTime={job?.created_at}>{dateTime.format(created)}</time></OperationMeta>}
+          {timeZone && finished && <OperationMeta>Завершено: <time dateTime={job?.finished_at ?? undefined}>{dateTime.format(finished)}</time></OperationMeta>}
+        </>
       ) : (
         <>
           {started && (
             <OperationMeta>
               Запущено:{" "}
-              <time dateTime={startedAt}>{localDateTime.format(started)}</time>
+              <time dateTime={startedAt}>{dateTime.format(started)}</time>
             </OperationMeta>
           )}
           {created && !started && (
             <OperationMeta>
               Создано:{" "}
               <time dateTime={job?.created_at}>
-                {localDateTime.format(created)}
+                {dateTime.format(created)}
               </time>
             </OperationMeta>
           )}
@@ -114,15 +125,15 @@ export function OperationStatusBar({
             <OperationMeta>
               Завершено:{" "}
               <time dateTime={job?.finished_at ?? undefined}>
-                {(created?.toDateString() === finished.toDateString()
+                {(!timeZone && created?.toDateString() === finished.toDateString()
                   ? localTime
-                  : localDateTime
+                  : dateTime
                 ).format(finished)}
               </time>
             </OperationMeta>
           )}
           {duration && <OperationMeta>Длительность: {duration}</OperationMeta>}
-          {stage && <OperationMeta>{stage}</OperationMeta>}
+          {stage && <OperationMeta>{formatMessage(stage)}</OperationMeta>}
           {percent !== undefined && (
             <OperationMeta label={`Прогресс ${percent} %`}>
               {percent} %

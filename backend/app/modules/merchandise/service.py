@@ -47,7 +47,7 @@ def run(files, options, output_dir, progress, sessions=None):
         if not any(d == control_monday for _, d in importers.weekly_columns(roles["fact"][1])):
             metadata_qa.append(
                 (
-                    f"В FACT отсутствует колонка завершённой недели W{control.isocalendar().week:02d}.",
+                    f"В FACT отсутствует колонка завершенной недели W{control.isocalendar().week:02d}.",
                     "Ошибка",
                 )
             )
@@ -112,7 +112,7 @@ def run(files, options, output_dir, progress, sessions=None):
             notes.append("Поартикульный план сопоставлен по коду; обозначение артикула отличается.")
         if article in plan_duplicates or article in fact_duplicates or f["code"] in code_duplicates:
             critical_issues.append(
-                "Повторяющийся артикул или конфликтующий код: строки не объединены автоматически, расчёт заблокирован."
+                "Повторяющийся артикул или конфликтующий код: строки не объединены автоматически, расчет заблокирован."
             )
             critical = True
         if article in fact_duplicates:
@@ -183,7 +183,7 @@ def run(files, options, output_dir, progress, sessions=None):
             notes.append(m["strategy"]["limitation"])
         if decisions.observation_rule(m, p)["minimum_days"] is None:
             notes.append(
-                "Не задан утверждённый срок основной оценки: значение из диапазона наблюдения не выбирается; ХИТ/АУТСАЙДЕР ограничены."
+                "Не задан утвержденный срок основной оценки: значение из диапазона наблюдения не выбирается; ХИТ/АУТСАЙДЕР ограничены."
             )
         for key, detail in m["norms"].items():
             if detail.get("invalid"):
@@ -250,11 +250,11 @@ def run(files, options, output_dir, progress, sessions=None):
         second = decisions.second_wave(f, m, p, control, end, revised=revised) if not is_wb else None
         if second:
             second["user_comment"] = (
-                "Подтверждённый расчёт по данным партии."
+                "Подтвержденный расчет по данным партии."
                 if second["first_sales"] is not None
-                else "Нет подтверждённого факта по партии; прогноз показан только как условный сценарий."
+                else "Нет подтвержденного факта по партии; прогноз показан только как условный сценарий."
                 if not revised or second["scenario_forecast"] is not None
-                else "Нет подтверждённого факта по партии."
+                else "Нет подтвержденного факта по партии."
             )
             sections["second-wave"].append(second)
             if second["first_sales"] is None:
@@ -449,7 +449,7 @@ def run(files, options, output_dir, progress, sessions=None):
         c.update(
             category=category,
             assortment=assortment,
-            conclusion="План и факт агрегированы из рассчитанных артикулов. Неполные показатели не подменяются нулём.",
+            conclusion="План и факт агрегированы из рассчитанных артикулов. Неполные показатели не подменяются нулем.",
         )
         sections["categories"].append(c)
     summary = aggregate(regular)
@@ -525,7 +525,7 @@ def run(files, options, output_dir, progress, sessions=None):
             {"topic": "Контроль", "rule": f"{week}; факт по {control:%d.%m.%Y} включительно."},
             {
                 "topic": "План",
-                "rule": "База FACT × Target ST. Утверждённый профиль распределяется по активным дням.",
+                "rule": "База FACT × Target ST. Утвержденный профиль распределяется по активным дням.",
             },
             {
                 "topic": "Факт",

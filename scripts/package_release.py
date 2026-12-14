@@ -29,7 +29,17 @@ BUILD_FILES = frozenset(
         "frontend/src/assets/kanzler-symbol.png",
     }
 )
-RELEASE_FILES = BUILD_FILES | {"docs/DEPLOYMENT.md", "setup.ps1", "start.ps1", "requirements.lock.txt"}
+RELEASE_FILES = BUILD_FILES | {
+    "docs/DEPLOYMENT.md",
+    "docs/LAMODA_API.md",
+    "docs/LAMODA_DATA_MODEL.md",
+    "docs/OZON_API.md",
+    "docs/YANDEX_MARKET_API.md",
+    "docs/WILDBERRIES_API.md",
+    "setup.ps1",
+    "start.ps1",
+    "requirements.lock.txt",
+}
 BLOCKED_PARTS = {
     "__pycache__",
     "node_modules",

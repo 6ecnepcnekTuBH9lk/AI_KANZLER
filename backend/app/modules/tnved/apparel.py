@@ -119,7 +119,7 @@ def predicate(f, node, source, heading=False):
             return result.check(value, "классифицирующий материал: " + text, source), residual
         if residual and text == "из прочих текстильных материалов":
             return result.check(
-                f.material is not None or None, "определён материал для остаточной ветви", source
+                f.material is not None or None, "определен материал для остаточной ветви", source
             ), True
     if text in ("прочие", "прочая", "принадлежности прочие", "прочие принадлежности к одежде"):
         return result, True

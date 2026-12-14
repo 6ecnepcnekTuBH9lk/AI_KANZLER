@@ -2,7 +2,7 @@ from datetime import UTC
 from itertools import batched
 from pathlib import Path
 
-from app.shared.models import FileRecord, Job, RunRow
+from app.shared.models import MARKETPLACE_DIAGNOSTICS, FileRecord, Job, RunRow
 from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import FileResponse
 from sqlalchemy import func, select
@@ -47,21 +47,33 @@ def job_payload(job, db, files_by_id=None):
 
 def require_job(db, job_id, module=None):
     job = db.get(Job, job_id)
-    if not job or (module and job.module != module):
+    if (
+        not job
+        or (module and job.module != module)
+        or (module is None and job.module in MARKETPLACE_DIAGNOSTICS)
+    ):
         raise HTTPException(404, "Запуск не найден.")
     return job
 
 
 @router.get("/history")
 def history(request: Request, offset: int = Query(0, ge=0), limit: int = Query(50, ge=1, le=500)):
+    return history_page(request, offset, limit, Job.module.not_in(MARKETPLACE_DIAGNOSTICS))
+
+
+def history_page(request, offset, limit, condition, *, serialize=job_payload):
     with request.app.state.sessions() as db:
         jobs = db.scalars(
-            select(Job).order_by(Job.created_at.desc(), Job.id.desc()).offset(offset).limit(limit)
+            select(Job)
+            .where(condition)
+            .order_by(Job.created_at.desc(), Job.id.desc())
+            .offset(offset)
+            .limit(limit)
         ).all()
         files = history_files(db, jobs)
         return {
-            "items": [job_payload(j, db, files) for j in jobs],
-            "total": db.scalar(select(func.count()).select_from(Job)),
+            "items": [serialize(j, db, files) for j in jobs],
+            "total": db.scalar(select(func.count()).select_from(Job).where(condition)),
         }
 
 
@@ -128,9 +140,9 @@ def export_response(request, identifier, module):
     with request.app.state.sessions() as db:
         job = require_job(db, identifier, module)
         if job.status != "completed" or not job.output_path:
-            raise HTTPException(409, "Результат ещё не готов.")
+            raise HTTPException(409, "Результат еще не готов.")
         if not Path(job.output_path).is_file():
-            raise HTTPException(404, "Файл отчёта недоступен в хранилище.")
+            raise HTTPException(404, "Файл отчета недоступен в хранилище.")
         return FileResponse(
             job.output_path,
             filename=job.output_name,

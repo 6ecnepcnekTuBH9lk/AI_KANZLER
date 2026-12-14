@@ -121,9 +121,9 @@ class ClassificationEngine:
                 if len(matches) == 1 and not unresolved and not features.missing:
                     result.update(
                         code=matches[0]["code"],
-                        status="Код определён",
+                        status="Код определен",
                         evidence=matches[0],
-                        confirmation="Актуальная карточка и полный путь проверены; все альтернативы исключены; неразрешённых условий нет.",
+                        confirmation="Актуальная карточка и полный путь проверены; все альтернативы исключены; неразрешенных условий нет.",
                     )
                     result["missing_input"] = []
                     result["missing_rule"] = []

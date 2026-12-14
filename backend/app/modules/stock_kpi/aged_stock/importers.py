@@ -66,7 +66,7 @@ def parse(snapshot):
             object_pairs_hook=object_fields,
         )
     except (ValueError, RecursionError):
-        invalid("Файл Aged_Stock.json повреждён или не является JSON UTF-8.", "invalid_json")
+        invalid("Файл Aged_Stock.json поврежден или не является JSON UTF-8.", "invalid_json")
     version = raw.get("ВерсияСхемы") if isinstance(raw, dict) else None
     if type(version) is int and version != 1:
         invalid("Версия схемы Aged Stock не поддерживается.", "schema_version")
@@ -98,7 +98,7 @@ def parse(snapshot):
     for r in data.rows:
         key = (r.date, r.group, r.id, r.age)
         if r.date not in points or key in seen:
-            invalid("Повтор строки коллекции или неизвестная расчётная дата.")
+            invalid("Повтор строки коллекции или неизвестная расчетная дата.")
         seen.add(key)
         if r.missing_positions > r.positions or (r.id.int and not r.name.strip()):
             invalid("Проверьте название коллекции и количество позиций без себестоимости.")
@@ -112,7 +112,7 @@ def parse(snapshot):
         if len(rows[day]) != point.count or {r.group for r in rows[day]} != set(GROUPS):
             invalid(f"Не сходится количество строк или набор товарных групп на {day:%d.%m.%Y}.")
     if diagnostics(rows) != data.diagnostics.model_dump(exclude={"warnings"}):
-        invalid("Счётчики диагностики Aged Stock не согласуются с исходными строками.")
+        invalid("Счетчики диагностики Aged Stock не согласуются с исходными строками.")
     return Source(snapshot, data, {day: rows[day] for day in days})
 
 

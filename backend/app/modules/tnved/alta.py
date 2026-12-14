@@ -277,7 +277,7 @@ class CandidateFinder:
                 elif re.fullmatch(r"\d{10}", source) and source.startswith(heading):
                     codes.add(source)
                 elif not anchor:
-                    raise SourceUnavailable("В дереве Alta обнаружена незавершённая ветвь.")
+                    raise SourceUnavailable("В дереве Alta обнаружена незавершенная ветвь.")
                 if len(seen) > 500:
                     raise SourceUnavailable(
                         "Дерево Alta.ru слишком велико для однозначной автоматической проверки этой позиции."

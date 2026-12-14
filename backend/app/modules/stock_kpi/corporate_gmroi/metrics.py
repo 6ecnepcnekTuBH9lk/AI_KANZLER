@@ -121,7 +121,7 @@ def pace(first, last, target):
 def selected_points(data, first, last):
     dates = {point.date for point in data.points}
     if first not in dates or last not in dates or first > last:
-        raise InputError("Выберите начало и конец периода в пределах доступных расчётных дат.")
+        raise InputError("Выберите начало и конец периода в пределах доступных расчетных дат.")
     return [point for point in data.points if first <= point.date <= last]
 
 

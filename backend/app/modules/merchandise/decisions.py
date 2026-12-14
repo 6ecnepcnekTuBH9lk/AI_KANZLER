@@ -61,10 +61,10 @@ def second_wave(f, m, p, control, end, *, revised=False):
     comment = []
     if first is None:
         comment.append(
-            "Продажи первой партии не определены: нужны отдельные партийные данные либо подтверждение, что вторая поставка ещё не поступила. Плановая дата не доказывает отсутствие досрочного поступления."
+            "Продажи первой партии не определены: нужны отдельные партийные данные либо подтверждение, что вторая поставка еще не поступила. Плановая дата не доказывает отсутствие досрочного поступления."
         )
     if delivery is None or p.get("second_qty") is None:
-        comment.append("Отсутствуют дата или объём второй поставки.")
+        comment.append("Отсутствуют дата или объем второй поставки.")
     risk = forecast is not None and target is not None and forecast < target
     outside = delivery is not None and delivery > end
     missing = [
@@ -80,11 +80,11 @@ def second_wave(f, m, p, control, end, *, revised=False):
     if target is None:
         missing.append("положительная база FACT")
     if delivery is None or p.get("second_qty") is None or p.get("second_qty", 0) <= 0:
-        missing.append("дата и положительный объём поставки")
+        missing.append("дата и положительный объем поставки")
     if forecast is None:
         missing.append("продажи первой партии и устойчивый темп")
     if not before:
-        missing.append("подтверждение ещё не поступившей поставки")
+        missing.append("подтверждение еще не поступившей поставки")
     if outside:
         decision = "изменить канал входа"
         comment.append("Поставка выходит за официальное сезонное окно; ввод в сезонную матрицу не обоснован.")
@@ -121,7 +121,7 @@ def second_wave(f, m, p, control, end, *, revised=False):
     )
     if scenario_forecast is not None:
         comment.append(
-            "Отдельный условный сценарий предполагает отсутствие досрочного поступления второй партии; не включён в подтверждённый риск и статус."
+            "Отдельный условный сценарий предполагает отсутствие досрочного поступления второй партии; не включен в подтвержденный риск и статус."
         )
         if revised and target is not None and scenario_forecast < target:
             comment.append(f"В этом сценарии до цели не хватает {target - scenario_forecast:.1f} ед.")
@@ -279,7 +279,7 @@ def status_reason(m, p, s, critical=False):
     if observed is None:
         return "Нет фактической даты коммерческого входа для сезонного наблюдения."
     if minimum is None:
-        return "Нет однозначного утверждённого срока наблюдения."
+        return "Нет однозначного утвержденного срока наблюдения."
     if observed < minimum:
         return f"Только {observed} дней сезонного наблюдения; требуется {minimum:g}."
     if s == "НЕДОСТАТОЧНО ДАННЫХ":
@@ -391,7 +391,7 @@ def pricing(f, m, p, s, operations, second, control):
         elif f.get("repricing_date") and f.get("price_effect") is not True:
             decision, reason = (
                 "наблюдать",
-                "Эффект предыдущей переоценки не подтверждён. Проверить остановку подсортировки, часть сети и другой канал.",
+                "Эффект предыдущей переоценки не подтвержден. Проверить остановку подсортировки, часть сети и другой канал.",
             )
         elif (
             m["forecast"] is not None
@@ -407,7 +407,7 @@ def pricing(f, m, p, s, operations, second, control):
             if cap is None or not 0 <= cap <= 1:
                 decision, reason = (
                     "проверить данные",
-                    "Не задан утверждённый предел скидки; значение из корпоративного диапазона не выбрано.",
+                    "Не задан утвержденный предел скидки; значение из корпоративного диапазона не выбрано.",
                 )
             elif f["discount"] >= cap:
                 decision, reason = (
@@ -419,7 +419,7 @@ def pricing(f, m, p, s, operations, second, control):
                 if cap - f["discount"] < lo:
                     decision, reason = (
                         "держать цену",
-                        "Утверждённый предел не позволяет минимальный шаг текущего режима; требуется согласование.",
+                        "Утвержденный предел не позволяет минимальный шаг текущего режима; требуется согласование.",
                     )
                 else:
                     change = f"Добавить {lo * 100:.0f}–{min(hi, cap - f['discount']) * 100:.0f} п.п.; итоговая скидка не выше {cap * 100:.0f}%"
@@ -440,7 +440,7 @@ def pricing(f, m, p, s, operations, second, control):
         "review_window": review_window,
         "review_limitation": None
         if review
-        else "В правилах задано окно 7–14 дней; точная дата проверки ценового действия требует утверждённого срока.",
+        else "В правилах задано окно 7–14 дней; точная дата проверки ценового действия требует утвержденного срока.",
         "checks": checks,
     }
 
@@ -465,11 +465,11 @@ def recommend(f, m, p, s, causes, operations, price, second, control):
             "representation_ok": "Сверить план представленности и фактические магазины; обеспечить вход со склада в сильные точки.",
             "sizes_ok": "Проверить ходовые размеры; восстановить рабочий ряд складской подсортировкой.",
             "distribution_ok": "Сопоставить продажи и остатки Р1–Р4; ограничить загрузку слабых точек.",
-            "replenishment_ok": "Проверить резерв и отгрузки со склада в точки с подтверждённым спросом.",
+            "replenishment_ok": "Проверить резерв и отгрузки со склада в точки с подтвержденным спросом.",
             "stop_checked": "Оценить остановку дополнительной подсортировки медленных точек.",
             "stores_checked": "Оценить сокращение числа магазинов с медленным запасом.",
             "warehouse_checked": "Оценить централизованный возврат и сбор размерных рядов через склад.",
-            "channel_checked": "Согласовать канал реализации: интернет-магазин, аутлет или маркетплейс с учётом линии товара.",
+            "channel_checked": "Согласовать канал реализации: интернет-магазин, аутлет или маркетплейс с учетом линии товара.",
         }
         missing = next((key for key, _ in OPERATION_ORDER if operations[key] is not True), None)
         action = actions[missing] if missing else price["change"] + ". " + price["reason"]
@@ -479,14 +479,14 @@ def recommend(f, m, p, s, causes, operations, price, second, control):
             review = date.fromisoformat(price["review_date"]) if price["review_date"] else None
     elif s == "ХИТ":
         action = (
-            price["change"] + ". Проверить возможность повтора и складской резерв для подтверждённого спроса."
+            price["change"] + ". Проверить возможность повтора и складской резерв для подтвержденного спроса."
         )
         if price["decision"] in ("повысить цену", "уменьшить скидку"):
             review = date.fromisoformat(price["review_date"]) if price["review_date"] else None
     else:
         action = "Сохранить цену и рабочую подсортировку; на следующем срезе сверить выполнение плана и прогноз к сроку."
     if "signature" in f.get("line", "").lower():
-        action += " Для уникальной линии ранний выход на маркетплейсы исключён; приоритет Р1, Р2 и интернет-магазин."
+        action += " Для уникальной линии ранний выход на маркетплейсы исключен; приоритет Р1, Р2 и интернет-магазин."
     if "edition" in f.get("line", "").lower():
         action += " Пилотную линию расширять только после подтверждения спроса."
     if second and second["risk"]:
@@ -520,12 +520,12 @@ def recommend(f, m, p, s, causes, operations, price, second, control):
     else:
         action = price["change"] + ". Сверить выполнение плана и прогноз на следующем срезе."
     if second and second["risk"]:
-        problem = "Подтверждённый риск второй поставки"
-        action = "Согласовать объём и срок второй поставки с закупками и логистикой."
+        problem = "Подтвержденный риск второй поставки"
+        action = "Согласовать объем и срок второй поставки с закупками и логистикой."
     happening = (
         f"Выполнение плана {m['execution'] * 100:.1f}%."
         if m["execution"] is not None
-        else "Надёжная оценка выполнения плана пока невозможна."
+        else "Надежная оценка выполнения плана пока невозможна."
     )
     return {
         "priority": "Критично"

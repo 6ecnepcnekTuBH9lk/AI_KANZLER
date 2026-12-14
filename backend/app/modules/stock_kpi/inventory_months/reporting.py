@@ -26,7 +26,7 @@ RAW = ("date", "group", "name", *VALUES)
 GROUP = ("date", "group", *VALUES)
 WINDOW_LABELS = {3: "за 3 месяца", 6: "за 6 месяцев"}
 DATA_LABELS = {
-    "date": "Расчётная дата",
+    "date": "Расчетная дата",
     "group": "Товарная группа",
     "name": "Вид номенклатуры",
     "warehouse_quantity": "Количество на складах, шт.",
@@ -55,7 +55,7 @@ DATA_LABELS = {
             ("sales", "Себестоимость продаж", ", руб."),
             ("missing_sales_count", "Позиций продаж без себестоимости", ""),
             ("missing_sold", "Продано без себестоимости", ", шт."),
-            ("unknown_count", "Движений по неопределённому каналу", ""),
+            ("unknown_count", "Движений по неопределенному каналу", ""),
         )
     },
     **EXTRA,
@@ -484,7 +484,7 @@ def word(path, report, excel_name):
                 f"Запас изменился на {money(f['stock_change'])} ({percent(f['stock_rate'])}), месячные продажи - на {money(f['sales_change'])} ({percent(f['sales_rate'])})."
             )
         else:
-            doc.add_paragraph("Для разложения нужны две даты с определённым TIM.")
+            doc.add_paragraph("Для разложения нужны две даты с определенным TIM.")
     if any(report["structure"].values()):
         doc.add_heading("Изменение товарного запаса", 1)
         for key, label in (("up", "Крупнейшие увеличения"), ("down", "Крупнейшие уменьшения")):

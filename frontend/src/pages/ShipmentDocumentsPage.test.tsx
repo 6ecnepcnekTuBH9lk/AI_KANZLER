@@ -120,14 +120,14 @@ it.each([
   {
     verdict: "match",
     message:
-      "Количество товара во всех трёх документах совпадает, расхождений не обнаружено.",
+      "Количество товара во всех трех документах совпадает, расхождений не обнаружено.",
   },
   {
     verdict: "mismatch",
     message: "Обнаружены расхождения в количестве товаров.",
   },
 ])(
-  "показывает сводку $verdict и два отдельных отчёта",
+  "показывает сводку $verdict и два отдельных отчета",
   async ({ verdict, message }) => {
     const hasDeviations = verdict === "mismatch";
     vi.spyOn(globalThis, "fetch").mockImplementation(async (request) => {

@@ -6,7 +6,7 @@ const tones: Record<string, string> = {
   "В ПЛАНЕ": "success",
   РИСК: "warning",
   АУТСАЙДЕР: "warning",
-  "Код определён": "success",
+  "Код определен": "success",
   Подтверждено: "success",
   "Подтверждено с ограничениями": "warning",
   Конфликт: "error",
@@ -20,9 +20,10 @@ const tones: Record<string, string> = {
   failed: "error",
 };
 export function Status({ value }: { value: string }) {
+  const label = value === "Код определ\u0451н" ? "Код определен" : value;
   return (
-    <Tag className="status-tag" color={tones[value] ?? "default"}>
-      {stateNames[value] || value}
+    <Tag className="status-tag" color={tones[label] ?? "default"}>
+      {stateNames[label] || label}
     </Tag>
   );
 }

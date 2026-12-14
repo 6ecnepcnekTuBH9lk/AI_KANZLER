@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { Drawer, Tooltip } from "antd";
 import {
   AppstoreOutlined,
+  ApiOutlined,
   FolderOpenOutlined,
   HistoryOutlined,
   MenuFoldOutlined,
@@ -11,7 +12,11 @@ import {
 import {
   moduleEntryHref,
   entryModules,
+  ozonAdministrationRoute,
+  yandexMarketAdministrationRoute,
+  lamodaAdministrationRoute,
   stockKpiRoute,
+  wbAdministrationRoute,
   type ModuleId,
 } from "../config/modules";
 import brand from "../assets/kanzler-symbol.png";
@@ -92,8 +97,13 @@ export function Shell({
         </div>
       ))}
       <div className="nav-group">
+        <div className={compact ? "sr-only" : "nav-group-label"}>Администрирование</div>
         {navLink("/projects", "Каталог проектов", <FolderOpenOutlined />)}
         {navLink("/history", "История операций", <HistoryOutlined />)}
+        {navLink(wbAdministrationRoute, "API WB", <ApiOutlined />)}
+        {navLink(ozonAdministrationRoute, "API Ozon", <ApiOutlined />)}
+        {navLink(yandexMarketAdministrationRoute, "API Яндекс Маркет", <ApiOutlined />)}
+        {navLink(lamodaAdministrationRoute, "API Lamoda", <ApiOutlined />)}
         {navLink("/settings", "Настройки", <SettingOutlined />)}
       </div>
     </nav>

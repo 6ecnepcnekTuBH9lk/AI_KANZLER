@@ -6,7 +6,7 @@ from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, StrictInt, S
 from ..seasonal_gmroi.models import Amount, Count
 
 GROUPS = ("Аксессуары", "Обувь и аксессуары для обуви", "Одежда")
-CHANNELS = {1: "Розница", 2: "Реализации внешним", 3: "Отчёты комиссионеров", 9: "Неопределённый канал"}
+CHANNELS = {1: "Розница", 2: "Реализации внешним", 3: "Отчеты комиссионеров", 9: "Неопределенный канал"}
 Group = Literal["Аксессуары", "Обувь и аксессуары для обуви", "Одежда"]
 
 

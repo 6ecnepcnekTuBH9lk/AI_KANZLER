@@ -105,7 +105,7 @@ it("открывает пять инструментов KPI запаса", () =
   ).toBeInTheDocument();
 });
 
-it("показывает недоступный источник и оставляет отчёты отключёнными", async () => {
+it("показывает недоступный источник и оставляет отчеты отключенными", async () => {
   vi.spyOn(globalThis, "fetch").mockResolvedValue(
     Response.json({
       status: "not_configured",
@@ -150,7 +150,7 @@ it.each([
         {
           file: "draft.json",
           code: "invalid_json",
-          message: "Повреждённый файл.",
+          message: "Поврежденный файл.",
         },
       ],
     };
@@ -184,7 +184,7 @@ it.each([
           if (failed)
             return Response.json({
               status: "failed",
-              error: { message: "Не удалось создать отчёт." },
+              error: { message: "Не удалось создать отчет." },
             });
           return Response.json(
             ++polls === 1
@@ -211,7 +211,7 @@ it.each([
           dynamics: [],
           warnings: [],
           conclusions: [
-            "Зафиксировано предупреждений качества данных - 1. Источник draft.json: Повреждённый файл.",
+            "Зафиксировано предупреждений качества данных - 1. Источник draft.json: Поврежденный файл.",
           ],
           method: [],
           limits: [],
@@ -242,7 +242,7 @@ it.each([
     );
     expect(screen.queryByText("Выгрузки доступны.")).not.toBeInTheDocument();
     expect(
-      screen.queryByText(/Сформировать комплект|Расчёт на/),
+      screen.queryByText(/Сформировать комплект|Расчет на/),
     ).not.toBeInTheDocument();
     expect(container.querySelector(".gmroi-summaries")).toHaveClass(
       "gmroi-summaries-paired",
@@ -276,7 +276,7 @@ it.each([
     expect(downloads).toEqual([]);
     if (failed) {
       expect(
-        await screen.findByText("Не удалось создать отчёт."),
+        await screen.findByText("Не удалось создать отчет."),
       ).toBeVisible();
       expect(downloads).toHaveLength(0);
     } else {

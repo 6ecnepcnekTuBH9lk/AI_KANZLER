@@ -110,7 +110,7 @@ def identify(path):
         finally:
             book.close()
     except (BadZipFile, InvalidFileException, OSError, KeyError, ValueError, ParseError) as exc:
-        raise InputError("Повреждённый или неподдерживаемый справочник.") from exc
+        raise InputError("Поврежденный или неподдерживаемый справочник.") from exc
     raise InputError("Структура справочника не соответствует ни одной из пяти ролей.")
 
 
@@ -131,13 +131,13 @@ def get_version(root, version, *, allow_incomplete=False):
                     unavailable.append(role)
                     continue
                 raise InputError(
-                    f"Повреждён или отсутствует справочник «{record['name']}». Загрузите комплект заново."
+                    f"Поврежден или отсутствует справочник «{record['name']}». Загрузите комплект заново."
                 )
     except (OSError, ValueError, KeyError) as exc:
         raise InputError("Версия справочников недоступна. Загрузите комплект заново.") from exc
     if unavailable:
         info["files"] = {role: record for role, record in info["files"].items() if role not in unavailable}
-        info["error"] = "Загрузите заново отсутствующие или повреждённые справочники."
+        info["error"] = "Загрузите заново отсутствующие или поврежденные справочники."
     return info
 
 

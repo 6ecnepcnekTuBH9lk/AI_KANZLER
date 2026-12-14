@@ -5,6 +5,17 @@ from app.core.database import Base
 from sqlalchemy import JSON, DateTime, ForeignKey, String, Text
 from sqlalchemy.orm import Mapped, mapped_column
 
+WB_DIAGNOSTIC_MODULE = "wildberries_diagnostics"
+OZON_DIAGNOSTIC_MODULE = "ozon_diagnostics"
+YANDEX_MARKET_DIAGNOSTIC_MODULE = "yandex_market_diagnostics"
+LAMODA_DIAGNOSTIC_MODULE = "lamoda_diagnostics"
+MARKETPLACE_DIAGNOSTICS = (
+    WB_DIAGNOSTIC_MODULE,
+    OZON_DIAGNOSTIC_MODULE,
+    YANDEX_MARKET_DIAGNOSTIC_MODULE,
+    LAMODA_DIAGNOSTIC_MODULE,
+)
+
 
 def uid():
     return uuid4().hex

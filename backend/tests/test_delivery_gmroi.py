@@ -118,7 +118,7 @@ def test_conclusions_include_selected_warning_details_and_source_issues_once():
     summary = report["conclusions"][-1]
     assert "Зафиксировано предупреждений качества данных - 3." in summary
     assert summary.count("Источник broken.json:") == 1
-    assert "Поставка 00001 (NOS): Средняя стоимость запаса равна нулю, GMROI не определён." in summary
+    assert "Поставка 00001 (NOS): Средняя стоимость запаса равна нулю, GMROI не определен." in summary
     assert "Поставка 00001 (NOS), шаг 10: Отрицательное количество продаж за шаг." in summary
     assert "(Сезонные)" not in summary
     assert any(line.count("(1 поставка)") == 2 for line in report["conclusions"])

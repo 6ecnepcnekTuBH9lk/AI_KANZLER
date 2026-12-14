@@ -17,7 +17,7 @@ router = APIRouter(prefix=PREFIX)
 
 
 def load(request):
-    return discover(request.app.state.exchange)
+    return discover(request.app.state.exchange.snapshot())
 
 
 @router.get("/collections")
@@ -57,7 +57,7 @@ def saved(request: Request, identifier: str):
     with request.app.state.sessions() as db:
         job = require_job(db, identifier, MODULE)
         if job.status != "completed" or not job.output_path:
-            raise HTTPException(409, "Отчёт ещё не готов.")
+            raise HTTPException(409, "Отчет еще не готов.")
         directory, options = Path(job.output_path).parent, job.options
     try:
         items = read_snapshots(directory, options)
@@ -71,11 +71,11 @@ def export(request: Request, identifier: str, format: Literal["xlsx", "docx"]):
     with request.app.state.sessions() as db:
         job = require_job(db, identifier, MODULE)
         if job.status != "completed" or not job.output_path:
-            raise HTTPException(409, "Отчёт ещё не готов.")
+            raise HTTPException(409, "Отчет еще не готов.")
         filename = job.result["reports"].get(format)
         file = Path(job.output_path).parent / f"report.{format}"
         if not filename or not file.is_file():
-            raise HTTPException(404, "Файл отчёта недоступен в хранилище.")
+            raise HTTPException(404, "Файл отчета недоступен в хранилище.")
         kind = "spreadsheetml.sheet" if format == "xlsx" else "wordprocessingml.document"
         return FileResponse(
             file, filename=filename, media_type=f"application/vnd.openxmlformats-officedocument.{kind}"

@@ -91,12 +91,12 @@ def validate(data):
     require(
         abs(purchase.threshold - purchase.cost * Decimal("0.15")) <= MONEY_TOLERANCE,
         "threshold",
-        "Порог начала расчёта должен составлять 15% стоимости закупки.",
+        "Порог начала расчета должен составлять 15% стоимости закупки.",
     )
     require(
         purchase.missing_positions <= purchase.positions,
         "purchase_diagnostics",
-        "Счётчик закупок некорректен.",
+        "Счетчик закупок некорректен.",
     )
     if purchase.first is not None or purchase.last is not None:
         require(
@@ -122,7 +122,7 @@ def validate_points(data):
             )
             and bool((data.reason or "").strip()),
             "status",
-            "Для статуса отсутствия расчёта требуются причина и пустые расчётные массивы.",
+            "Для статуса отсутствия расчета требуются причина и пустые расчетные массивы.",
         )
         return
     require(
@@ -142,7 +142,7 @@ def validate_points(data):
         data.start == datetime.combine(data.threshold_date + timedelta(days=1), time.min)
         and data.threshold_stock + MONEY_TOLERANCE >= data.purchase.threshold,
         "threshold",
-        "Начало расчёта или фактическая стоимость запаса при достижении порога некорректны.",
+        "Начало расчета или фактическая стоимость запаса при достижении порога некорректны.",
     )
     require(
         (len(data.points) >= 2 if data.status == "Готово" else len(data.points) == 1)
@@ -164,7 +164,7 @@ def validate_points(data):
             and (step == 0 or duration > 0)
             and (not partial or step == len(data.points) - 1),
             "points",
-            "Нарушена последовательность или длительность расчётных шагов.",
+            "Нарушена последовательность или длительность расчетных шагов.",
         )
 
 
@@ -210,7 +210,7 @@ def validate_rows(data):
         and diagnostics.missing_sale_rows == sum(row.missing_rows for row in data.sales)
         and diagnostics.unknown_channel_rows == sum(row.channel == 9 for row in data.sales),
         "diagnostics",
-        "Диагностические счётчики не совпадают с доступными строками.",
+        "Диагностические счетчики не совпадают с доступными строками.",
     )
 
 

@@ -23,7 +23,7 @@ METRICS = {
     "cost": "Общая стоимость запаса, млн руб.",
 }
 DATA = (
-    ("date", "Расчётная дата", DATE),
+    ("date", "Расчетная дата", DATE),
     ("group", "Товарная группа", None),
     ("collection", "Коллекция", None),
     ("age", "Последнее внешнее поступление", None),
@@ -149,7 +149,7 @@ def overview(sheet, data, columns):
     point = data["points"][-1]
     selected = ", ".join(point["classification"]["names"]) or "только NOS"
     note(sheet, f"{mode(point['classification'])} перечень на {point['date']:%d.%m.%Y}: {selected}.")
-    append(sheet, ["Расчётная дата", point["date"]], formats={1: DATE})
+    append(sheet, ["Расчетная дата", point["date"]], formats={1: DATE})
     date_cell = f"$B${sheet.max_row}"
     append(
         sheet,
@@ -247,7 +247,7 @@ def overview(sheet, data, columns):
         )
     else:
         note(sheet, "Для факторного сравнения нужны две даты.")
-    for title, lines in (("Аналитические выводы", data["conclusions"]), ("Методика расчёта", data["method"])):
+    for title, lines in (("Аналитические выводы", data["conclusions"]), ("Методика расчета", data["method"])):
         append(sheet, [title], header=True)
         for line in lines:
             note(sheet, line)
@@ -314,7 +314,7 @@ def dynamics(sheet, data, columns):
 
 def collections(sheet, data, columns):
     headers = (
-        "Расчётная дата",
+        "Расчетная дата",
         "Группа",
         "Коллекция",
         "Классификация",
@@ -487,12 +487,12 @@ def word(path, data, excel_name):
             widths=[8, 4, 5],
         )
     else:
-        document.add_paragraph("Для сравнения нужны две расчётные даты.")
+        document.add_paragraph("Для сравнения нужны две расчетные даты.")
     document.add_heading("NOS", 1)
     document.add_paragraph(
         f"Доля NOS {percent(company['nos_share'])}. Стоимость {millions(company['nos'])} млн руб. Без найденного поступления {millions(company['nos_unknown'])} млн руб."
     )
-    for title, lines in (("Аналитические выводы", data["conclusions"]), ("Методика расчёта", data["method"])):
+    for title, lines in (("Аналитические выводы", data["conclusions"]), ("Методика расчета", data["method"])):
         document.add_heading(title, 1)
         for line in lines:
             document.add_paragraph(line, style="List Bullet")

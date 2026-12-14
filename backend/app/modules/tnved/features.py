@@ -171,7 +171,7 @@ def extract_features(row):
     material, ties, rule = select_material(amounts, unknown, total)
     missing = list(conflicts)
     if age in ("детский", "младенец"):
-        missing.append("рост ребёнка и исключение одежды для детей ростом не более 86 см")
+        missing.append("рост ребенка и исключение одежды для детей ростом не более 86 см")
     if kind is None:
         missing.append("однозначный вид изделия")
     if gender is None and kind not in ("галстук", "шарф", "ремень"):

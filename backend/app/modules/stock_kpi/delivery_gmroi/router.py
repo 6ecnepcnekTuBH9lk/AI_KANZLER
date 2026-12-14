@@ -17,7 +17,7 @@ Kind = Literal["all", "seasonal", "nos"]
 
 
 def _discover(request):
-    return discover(request.app.state.exchange)
+    return discover(request.app.state.exchange.snapshot())
 
 
 def _season(request, identifier, version=None):
@@ -86,14 +86,14 @@ def export(request: Request, identifier: str, format: Literal["xlsx", "docx"]):
     with request.app.state.sessions() as db:
         job = require_job(db, identifier, MODULE)
         if job.status != "completed" or not job.output_path:
-            raise HTTPException(409, "Отчёт ещё не готов.")
+            raise HTTPException(409, "Отчет еще не готов.")
         filename = job.result["reports"].get(format)
         if not filename:
-            raise HTTPException(404, "Формат отчёта не выбран для этой операции.")
+            raise HTTPException(404, "Формат отчета не выбран для этой операции.")
         folder = Path(job.output_path).parent
         document = folder / f"report.{format}"
         if not document.is_file():
-            raise HTTPException(404, "Файл отчёта недоступен в хранилище.")
+            raise HTTPException(404, "Файл отчета недоступен в хранилище.")
         return FileResponse(
             document,
             filename=filename,

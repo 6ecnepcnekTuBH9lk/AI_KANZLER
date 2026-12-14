@@ -25,12 +25,12 @@ def run(files, options, out_dir, progress, sessions):
     except ExchangeError as error:
         raise InputError(error.message) from None
     if str(season.export.id) != options["season_id"]:
-        raise InputError("Сезон сохранённого снимка не совпадает с параметрами операции.")
+        raise InputError("Сезон сохраненного снимка не совпадает с параметрами операции.")
     deliveries, report = analyze(
         season, options["kind"], options["suppliers"], source_issues=options.get("source_issues", ())
     )
     day = report_day()
-    progress(50, "Формируем отчёты")
+    progress(50, "Формируем отчеты")
     selected = FORMATS if options["format"] == "both" else {options["format"]}
     reports = {ext: export_name(REPORT_TITLE, day, ext) for ext in sorted(selected)}
     if "xlsx" in reports:

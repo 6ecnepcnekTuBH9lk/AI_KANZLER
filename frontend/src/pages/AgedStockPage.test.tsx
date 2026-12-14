@@ -138,17 +138,17 @@ it("редактирует перечень одной даты и возвра�
   expect(posted.at(-1)).toEqual({});
 });
 
-it("показывает ошибку повреждённого источника и отключает выгрузки", async () => {
+it("показывает ошибку поврежденного источника и отключает выгрузки", async () => {
   const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValue(
     Response.json({
       available: false,
       code: "invalid_json",
-      message: "Файл Aged_Stock.json повреждён.",
+      message: "Файл Aged_Stock.json поврежден.",
     }),
   );
   render(<AgedStockPage jobId={null} />);
   expect(
-    await screen.findByText("Файл Aged_Stock.json повреждён."),
+    await screen.findByText("Файл Aged_Stock.json поврежден."),
   ).toBeVisible();
   expect(screen.getByRole("button", { name: "Скачать Excel" })).toBeDisabled();
   expect(screen.getByRole("button", { name: "Скачать Word" })).toBeDisabled();
