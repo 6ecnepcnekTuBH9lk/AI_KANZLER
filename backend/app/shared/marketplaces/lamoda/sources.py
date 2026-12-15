@@ -26,13 +26,14 @@ LABELS = {
     "fbs_pickups": "Заявки на вывоз FBS",
 }
 MODELS = {
+    "dictionaries": (),
     "stocks_market": ("fbo",),
     "stocks_seller": ("fbs",),
     "stock_summary": ("fbo",),
     "blocked_stocks": ("fbo",),
     "returns": ("fbs",),
     "fbo_shipments": ("fbo",),
-    "fbs_shipments": ("fbs",),
+    "fbs_shipments": (),
     "fbs_warehouses": ("fbs",),
     "fbs_transport": ("fbs",),
     "fbs_pickups": ("fbs",),
@@ -104,8 +105,11 @@ def bounds(start, end, *, trial):
 
 def pages(fetch, method, parameters, *, trial, primary=True):
     previous = set()
+    promotion_ids = set()
+    promotion_id_bytes = 0
     expected = None
     total, number = 0, 1
+
     while True:
         query = {
             **parameters,
@@ -135,20 +139,41 @@ def pages(fetch, method, parameters, *, trial, primary=True):
                 or len(rows) > limit
                 or last < 0
                 or meta["total"] < total
-                or last != (meta["total"] + limit - 1) // limit
+                or (
+                    last != (meta["total"] + limit - 1) // limit
+                    and not (meta["total"] == 0 and last == 1 and not rows)
+                )
                 or (number > last and (last != 0 or number != 1))
-                or (number < last and len(rows) != limit)
+                or (number < last and (not rows or (method.path != "/v2/promotions" and len(rows) != limit)))
                 or (number >= last and total != meta["total"])
                 or (expected is not None and signature != expected)
             ):
                 raise LamodaError(
-                    "pagination", "Метаданные пагинации Lamoda противоречат полученным строкам."
+                    "pagination",
+                    (
+                        "Метаданные пагинации Lamoda противоречат полученным строкам. "
+                        f"Метод: {method.path}. "
+                        f"Запрошено: page={number}, limit={query['limit']}. "
+                        f"Получено: page={meta['page']}, limit={limit}, "
+                        f"totalPages={last}, total={meta['total']}. "
+                        f"Строк на странице: {len(rows)}. "
+                        f"Всего получено: {total}."
+                    ),
                 )
             stamp = fingerprint(rows)
             if stamp in previous:
                 raise LamodaError("pagination", "Lamoda повторила уже полученную страницу.")
             previous.add(stamp)
             expected = signature
+            if method.path == "/v2/promotions":
+                for row in rows:
+                    identifier = ident(row.get("id"))
+                    if identifier in promotion_ids:
+                        raise LamodaError("pagination", "Lamoda повторила идентификатор акции в списке.")
+                    promotion_ids.add(identifier)
+                    promotion_id_bytes += len(identifier)
+                if promotion_id_bytes > 8 * 1024 * 1024 or len(promotion_ids) > 100000:
+                    raise LamodaError("source_size", "Список идентификаторов акций превысил лимит памяти.")
         yield method, query, rows, raw, primary
         if trial or not method.limit or number >= last:
             return
@@ -207,6 +232,14 @@ def batches(fetch, source, options, child_failure):
 
     states = ({"finished": "false"}, {"finished": "true"}) if source == "promos" and not trial else ({},)
     for state in states:
+        if source == "promos":
+            promotion_ids = []
+            for page in pages(fetch, BASE[source], {**filters, **state}, trial=trial):
+                promotion_ids.extend(ident(item.get("id")) for item in page[2])
+                yield page
+            for identifier in promotion_ids:
+                yield from linked(Method(f"/v2/promotions/{identifier}/products", "products", 100), {})
+            continue
         for page in pages(
             fetch, BASE[source], {**filters, **state}, trial=trial, primary=source != "order_statuses"
         ):
@@ -227,24 +260,27 @@ def batches(fetch, source, options, child_failure):
                 path = f"/v2/fbs/return-boxes/{ident(item.get('id'))}"
                 for method in (Method(path), Method(path + "/status-history", "data")):
                     yield from linked(method, {})
-        for method in (
+        yield from linked(
             Method("/v2/fbs/return-boxes-anomalies", "data", 100),
-            Method("/v2/fbs/return-boxes-summary"),
+            query,
+        )
+
+        for box_type in ("RETURN", "ANOMALY"):
+            yield from linked(
+                Method("/v2/fbs/return-boxes-summary"),
+                {"boxType": box_type},
+            )
+
+        yield from linked(
             Method("/v2/fbs/return-items-summary"),
-        ):
-            yield from linked(method, query if method.limit else {})
+            {},
+        )
 
 
 def related(source, row):
     if source == "promos":
         path = f"/v2/promotions/{ident(row.get('id'))}/products"
         yield Method(path, "products", 100)
-        variants = row.get("promotionVariants", [])
-        if not isinstance(variants, list) or any(not isinstance(variant, dict) for variant in variants):
-            raise LamodaError("schema", "Lamoda вернула варианты акции в неожиданном формате.")
-        for variant in variants:
-            variant_id = ident(variant.get("promotionVariantId"))
-            yield Method(f"/v2/promotion-variants/{variant_id}/available-products", "availableProducts", 100)
     elif source == "orders":
         yield Method(f"/v2/orders/{ident(row.get('id'))}")
     elif source == "order_statuses":

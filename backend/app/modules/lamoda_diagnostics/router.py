@@ -108,8 +108,19 @@ def summarize(operation, db, files, *, root):
     result = history_summary(
         operation, db, files, root=root, labels=LABELS, dated=DATED, trial_day=DATED, categories=CHECK_LABELS
     )
-    if models := operation.options.get("models"):
-        result["summary"]["shops"] = [model.upper() for model in models]
+    rows = (operation.result or {}).get("sources", [])
+    if any("models" in row for row in rows):
+        models = {model.lower() for row in rows for model in row.get("models", [])}
+    else:
+        selected = set(operation.options.get("models", []))
+        models = {
+            model
+            for source in operation.options.get("sources", [])
+            for model in (("fbs",) if source == "fbs_shipments" else MODELS.get(source, LAMODA_MODELS))
+            if model in selected
+        }
+    if models:
+        result["summary"]["shops"] = [model.upper() for model in LAMODA_MODELS if model in models]
     return result
 
 

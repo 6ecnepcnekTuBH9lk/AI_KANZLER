@@ -4,15 +4,17 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from hashlib import sha256
 from time import monotonic, sleep
+from types import SimpleNamespace
 
 import httpx
 import pytest
 from app.core.config import Settings
 from app.main import create_app
+from app.modules.lamoda_diagnostics import router as lamoda_router
 from app.shared.connection_settings import LamodaCredentials
 from app.shared.marketplaces.lamoda import client as transport
 from app.shared.marketplaces.lamoda.client import LamodaClient, LamodaError
-from app.shared.marketplaces.lamoda.sources import BASE, LABELS, bounds
+from app.shared.marketplaces.lamoda.sources import BASE, LABELS, bounds, pages
 from app.shared.marketplaces.wildberries.limits import ExportLimits
 from fastapi.testclient import TestClient
 
@@ -181,6 +183,25 @@ def test_all_sources_history_and_shared_seller(settings, monkeypatch):
     monkeypatch.setattr("app.main.LamodaClient", lambda: LamodaClient(httpx.MockTransport(upstream)))
     with TestClient(create_app(settings)) as client:
         configure(client)
+
+        assert (
+            client.post(
+                f"{API}/downloads",
+                json={
+                    "models": ["fbs"],
+                    "sources": ["fbs_shipments"],
+                },
+            ).status_code
+            == 422
+        )
+
+        assert not upstream.calls
+        assert (
+            client.post(
+                f"{API}/downloads", json={"models": ["fbo", "fbs"], "sources": ["dictionaries"]}
+            ).status_code
+            == 422
+        )
         assert not upstream.calls
         check_id, check = complete(client, "connection")
         assert check["outcome"] == "complete"
@@ -194,7 +215,7 @@ def test_all_sources_history_and_shared_seller(settings, monkeypatch):
             client,
             "downloads",
             {
-                "sources": list(LABELS),
+                "sources": [source for source in LABELS if source not in {"fbs_shipments", "dictionaries"}],
                 "models": ["fbo", "fbs"],
                 "start": "2026-11-01",
                 "end": "2026-11-30",
@@ -229,10 +250,20 @@ def test_all_sources_history_and_shared_seller(settings, monkeypatch):
         assert preview[0]["id"] == "9007199254740993" and preview[0]["sku"] == "Ёлка"
         assert any(path == "/v2/orders/ORDER-DETAIL/item-statuses" for _, path, _, _ in upstream.calls)
         assert any(path == "/v2/fbo/shipments/SUPPLY/items" for _, path, _, _ in upstream.calls)
-        assert any(path == "/v2/fbs/shipments/SHIPMENT/items" for _, path, _, _ in upstream.calls)
+        assert not any(path.startswith("/v2/fbs/shipments") for _, path, _, _ in upstream.calls)
+        assert any(path == "/v2/promotions/A/products" for _, path, _, _ in upstream.calls)
+        assert not any(path.endswith("/available-products") for _, path, _, _ in upstream.calls)
         assert client.get(f"/api/yandex-market/jobs/{identifier}").status_code == 404
         assert client.get(f"{API}/jobs/{identifier}/data/unknown").status_code == 404
-        assert client.get(f"{API}/history").json()["total"] == 2
+        history = client.get(f"{API}/history").json()
+        assert history["total"] == 2
+        assert next(row for row in history["items"] if row["id"] == identifier)["summary"]["shops"] == [
+            "FBO",
+            "FBS",
+        ]
+        assert {
+            query["boxType"] for _, path, query, _ in upstream.calls if path == "/v2/fbs/return-boxes-summary"
+        } == {"RETURN", "ANOMALY"}
         selected = client.post(f"{API}/history/selection", json={"ids": [identifier]}).json()
         assert selected["ids"] == [identifier]
         deleted = client.request("DELETE", f"{API}/history/selection", json={"ids": [identifier]}).json()
@@ -273,7 +304,8 @@ def test_different_sellers_full_pages_and_partial(settings, monkeypatch):
         assert client.get(f"{API}/status").json()["models"] == {"fbo": True, "fbs": True}
 
 
-def test_short_tokens_parallel_refresh_and_retry_after(monkeypatch):
+@pytest.mark.parametrize("auth_status", [200, 201])
+def test_short_tokens_parallel_refresh_and_retry_after(monkeypatch, auth_status):
     clock = [100.0]
     attempts = Counter()
     pauses = []
@@ -290,7 +322,7 @@ def test_short_tokens_parallel_refresh_and_retry_after(monkeypatch):
             model = json.loads(request.content)["client_id"]
             attempts[model] += 1
             return httpx.Response(
-                200,
+                auth_status,
                 json={"access_token": f"{model}-{attempts[model]}", "expires_in": 2, "token_type": "bearer"},
             )
         attempts["request"] += 1
@@ -359,6 +391,24 @@ def test_bounds_calendar_cutoff():
     )
 
 
+def test_full_promotions_reads_active_finished_and_participating_products(settings, monkeypatch):
+    upstream = Scenario()
+    monkeypatch.setattr("app.main.LamodaClient", lambda: LamodaClient(httpx.MockTransport(upstream)))
+    with TestClient(create_app(settings)) as client:
+        configure(client)
+        identifier, result = complete(client, "downloads", {"sources": ["promos"], "mode": "full"})
+        assert result["outcome"] == "complete"
+        pages = client.get(f"{API}/jobs/{identifier}/data/promos").json()
+        assert pages[0]["response"]["promotions"][0]["promotionVariants"]
+        assert any(page["scope"]["endpoint"] == "/v2/promotions/A/products" for page in pages)
+        requests = [(path, query) for _, path, query, _ in upstream.calls]
+        assert {query["finished"] for path, query in requests if path == "/v2/promotions"} == {
+            "true",
+            "false",
+        }
+        assert all(not path.endswith("/available-products") for path, _ in requests)
+
+
 @pytest.mark.parametrize("status", [400, 401, 403, 404, 429, 500, 503])
 def test_final_http_errors_do_not_leak_response(status, monkeypatch):
     def respond(request):
@@ -378,3 +428,85 @@ def test_final_http_errors_do_not_leak_response(status, monkeypatch):
         assert "private response" not in str(error.value)
     finally:
         client.close()
+
+
+@pytest.mark.parametrize(("total", "last"), [(0, 0), (0, 1), (1, 1)])
+def test_empty_page_contract(total, last):
+    def fetch(method, query):
+        assert query == {"page": 1, "limit": 1}
+        return {"items": [], "meta": {"page": 1, "limit": 1, "total": total, "totalPages": last}}, b"{}"
+
+    result = pages(fetch, BASE["fbs_shipments"], {}, trial=True)
+    if total:
+        with pytest.raises(LamodaError, match=r"totalPages=1, total=1"):
+            list(result)
+    else:
+        assert next(result)[2] == []
+
+
+@pytest.mark.parametrize(
+    ("source", "rows", "expected"),
+    [
+        ("returns", [], ["FBS"]),
+        ("fbo_shipments", [], ["FBO"]),
+        ("products", [], ["FBO", "FBS"]),
+        ("products", [{"models": ["FBS"]}], ["FBS"]),
+        ("fbs_shipments", [{"models": ["FBS"]}], ["FBS"]),
+    ],
+)
+def test_history_scope(source, rows, expected, monkeypatch):
+    monkeypatch.setattr(lamoda_router, "history_summary", lambda *args, **kwargs: {"summary": {}})
+    operation = SimpleNamespace(
+        options={"models": ["fbo", "fbs"], "sources": [source]}, result={"sources": rows} if rows else None
+    )
+    assert lamoda_router.summarize(operation, None, None, root=None)["summary"]["shops"] == expected
+
+
+@pytest.mark.parametrize("fault", ["none", "short", "duplicate", "metadata"])
+def test_promotions_pagination_before_details_and_partial_results(settings, monkeypatch, fault):
+    upstream = Scenario()
+    calls = []
+
+    def respond(request):
+        path = request.url.path.removeprefix("/api")
+        if path == "/v2/promotions":
+            page = int(request.url.params["page"])
+            finished = request.url.params.get("finished")
+            calls.append((finished, page))
+            if finished == "false":
+                sizes = [100, 100, 91, 59 if fault != "short" else 50]
+                start = sum(sizes[: page - 1])
+                rows = [
+                    {"id": str(i), "promotionVariants": [{"promotionVariantId": "variant"}]}
+                    for i in range(start, start + sizes[page - 1])
+                ]
+                if fault == "duplicate" and page == 3:
+                    rows[0]["id"] = "0"
+                meta = {
+                    "page": page,
+                    "limit": 100,
+                    "total": 351 if fault == "metadata" and page == 2 else 350,
+                    "totalPages": 4,
+                }
+                return httpx.Response(200, json={"promotions": rows, "meta": meta})
+            return listing(request, "promotions", [])
+        if path.endswith("/products"):
+            calls.append(("products", path))
+            return listing(request, "products", [])
+        return upstream(request)
+
+    monkeypatch.setattr("app.main.LamodaClient", lambda: LamodaClient(httpx.MockTransport(respond)))
+    with TestClient(create_app(settings)) as client:
+        configure(client, {k: v for k, v in CREDENTIALS.items() if "fbo" in k})
+        identifier, result = complete(client, "downloads", {"sources": ["promos"], "mode": "full"})
+        if fault == "none":
+            assert result["outcome"] == "complete"
+            assert calls[:4] == [("false", 1), ("false", 2), ("false", 3), ("false", 4)]
+            assert len([call for call in calls if call[0] == "products"]) == 350
+            assert ("true", 1) in calls
+            assert all("available-products" not in str(call) for call in calls)
+        else:
+            assert result["outcome"] == "partial"
+            assert not any(call[0] == "products" for call in calls)
+            data = client.get(f"{API}/jobs/{identifier}/data/promos").json()
+            assert len(data) >= 1

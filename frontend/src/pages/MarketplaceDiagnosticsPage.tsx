@@ -170,15 +170,16 @@ function historyDuration(seconds?: number | null) {
 }
 
 function HistoryStatus({ row }: { row: HistoryRow }) {
-  const { showKeyDetails, scopedDownloads } = useDefinition();
+  const { showKeyDetails, scopedDownloads, modelDownloads } = useDefinition();
+  const hasDetailedStatuses = showKeyDetails || scopedDownloads || modelDownloads;
   if (row.status === "queued" || row.status === "running") return stateNames[row.status];
-  if ((showKeyDetails || scopedDownloads) && row.outcome === "partial") {
+  if (hasDetailedStatuses && row.outcome === "partial") {
     return <Tag color="warning">Частично</Tag>;
   }
   if (row.status !== "completed" || row.outcome === "failed" || row.outcome === "partial") {
     return <Tag color="error">Ошибка</Tag>;
   }
-  if ((showKeyDetails || scopedDownloads) && row.kind === "connection") return <Tag color="success">Подключение подтверждено</Tag>;
+  if (hasDetailedStatuses && row.kind === "connection") return <Tag color="success">Подключение подтверждено</Tag>;
   return row.outcome === "trial"
     ? <Tag>Пробное получение</Tag>
     : <Tag color="success">Полное получение</Tag>;
@@ -822,6 +823,7 @@ function Diagnostics({ jobId, configuration }: { jobId: string | null; configura
             { title: "Источники", width: 245, render: (_, row) => <HistorySources summary={row.summary} /> },
             ...(scopedDownloads || definition.modelDownloads ? [{ title: "Область", width: 130, render: (_: unknown, row: HistoryRow) => {
               const names = row.summary?.shops;
+              if (definition.modelDownloads) return names?.join(" и ") || "—";
               return names?.length ? <Tooltip title={names.join(", ")} trigger={["hover", "focus", "click"]}>
                 <span tabIndex={0} className="wb-history-text">{names[0]}{names.length > 1 && ` +${names.length - 1}`}</span>
               </Tooltip> : "—";

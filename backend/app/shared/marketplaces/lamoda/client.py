@@ -99,7 +99,7 @@ class LamodaClient:
                         status = response.status_code
                         if count is not None:
                             count()
-                        if status == 200:
+                        if status == 200 or (status == 201 and path == "/v2/auth-token"):
                             data = bytearray()
                             for chunk in response.iter_bytes(65536):
                                 remaining(deadline)

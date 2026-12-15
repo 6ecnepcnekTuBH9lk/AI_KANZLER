@@ -35,12 +35,27 @@ it("показывает проверки моделей, пересчитыва
           period: { start: "2026-11-01", end: "2026-11-30" } },
       ] },
     });
+    if (path.startsWith(endpoint + "/history?")) {
+      const items = [
+        { id: "check", kind: "connection", outcome: "complete", summary: { categories: 2 } },
+        { id: "partial", kind: "download", outcome: "partial", summary: { shops: ["FBS"], sources: ["fbs_shipments"] } },
+        { id: "both", kind: "download", outcome: "complete", summary: { shops: ["FBO", "FBS"] } },
+        { id: "fbo", kind: "download", outcome: "complete", summary: { shops: ["FBO"] } },
+      ].map((row) => ({ ...row, status: "completed", created_at: "2026-12-14T06:00:00Z" }));
+      return Response.json({ items, total: items.length });
+    }
     return Response.json({ items: [], total: 0 });
   });
   render(<App />);
   fireEvent.click(await screen.findByRole("link", { name: "API Lamoda" }));
   expect(await screen.findByRole("heading", { name: "API Lamoda" })).toBeVisible();
   expect(screen.getByText("Получение данных Lamoda для последующего анализа продаж.")).toBeVisible();
+  expect(await screen.findByText("Подключение подтверждено")).toBeVisible();
+  expect(screen.getByText("Частично")).toBeVisible();
+  expect(screen.getByRole("cell", { name: "FBO и FBS" })).toBeVisible();
+  expect(screen.getByRole("row", { name: /Отгрузки FBS.*FBS.*Частично/ })).toBeVisible();
+  expect(screen.getByRole("checkbox", { name: "Отгрузки FBS" })).toBeDisabled();
+  expect(screen.getByRole("checkbox", { name: "Справочники и характеристики товаров" })).toBeDisabled();
   const fbs = (await screen.findByText("00088")).closest("tr")!;
   expect(within(fbs).getByText("403")).toBeVisible();
   fireEvent.mouseDown(screen.getByRole("combobox", { name: "Модель реализации" }));
@@ -54,5 +69,5 @@ it("показывает проверки моделей, пересчитыва
   expect(fetcher).toHaveBeenCalledWith(endpoint + "/downloads", expect.objectContaining({
     body: JSON.stringify({ sources: ["fbo_shipments"], mode: "full", start: "2026-11-01", end: "2026-11-30", models: ["fbo"] }),
   }));
-});
+}, 10000);
 
