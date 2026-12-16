@@ -1,3 +1,4 @@
+import json
 import os
 import socket
 import subprocess
@@ -11,13 +12,15 @@ from app.main import create_app
 from app.shared import exchange
 from app.shared.exchange import KPI_SOURCES, Exchange, ExchangeError, probe_root
 from fastapi.testclient import TestClient
-from smbprotocol.exceptions import SMBAuthenticationError
+from smbprotocol.exceptions import SMBAuthenticationError, SMBOSError
+from smbprotocol.header import NtStatus
 
 
 @pytest.fixture(autouse=True)
 def no_external_exchange_config(monkeypatch):
     for key in (
         "KANZLER_1C_EXCHANGE_CONFIG",
+        "KANZLER_MASTER_EXCHANGE_DIR",
         "KANZLER_SMB_USERNAME",
         "KANZLER_SMB_USERNAME_FILE",
         "KANZLER_SMB_PASSWORD",
@@ -26,14 +29,25 @@ def no_external_exchange_config(monkeypatch):
         monkeypatch.delenv(key, raising=False)
 
 
-def test_permanent_root_ignores_legacy_config(tmp_path, monkeypatch):
+def test_exchange_root_requires_configuration_and_ignores_legacy_config(tmp_path, monkeypatch):
     monkeypatch.setenv("KANZLER_1C_EXCHANGE_DIR", " ")
     old = tmp_path / "legacy.json"
     old.write_text('{"exchange_dir": "obsolete"}', encoding="utf-8")
     monkeypatch.setenv("KANZLER_1C_EXCHANGE_CONFIG", str(old))
-    assert str(Settings.from_env().exchange_dir) == r"\\dfs-srv\KANZLER_AI_UT11"
+    settings = Settings.from_env()
+    assert settings.exchange_dir is None and settings.master_exchange_dir is None
+    monkeypatch.setenv("KANZLER_1C_EXCHANGE_DIR", r"\\test-host\test-share")
+    settings = Settings.from_env()
+    assert settings.exchange_dir == settings.master_exchange_dir == r"\\test-host\test-share"
     monkeypatch.setenv("KANZLER_1C_EXCHANGE_DIR", str(tmp_path))
-    assert Settings.from_env().exchange_dir == tmp_path
+    settings = Settings.from_env()
+    assert settings.exchange_dir == settings.master_exchange_dir == tmp_path
+    monkeypatch.setenv("KANZLER_MASTER_EXCHANGE_DIR", str(tmp_path / "master"))
+    settings = Settings.from_env()
+    assert settings.exchange_dir == tmp_path
+    assert settings.master_exchange_dir == str(tmp_path / "master")
+    monkeypatch.setenv("KANZLER_MASTER_EXCHANGE_DIR", "")
+    assert Settings.from_env().master_exchange_dir is None
 
 
 def test_dotenv_special_characters_absence_and_precedence(tmp_path, monkeypatch):
@@ -253,6 +267,68 @@ def test_smb_diagnostics_classify_failure_without_reporting_raw_error(smb_tree, 
         "smb_auth": "ambient",
         "status": status,
     }
+
+
+def test_metadata_worker_preserves_smb_dns_error_without_exception_text(smb_tree, monkeypatch, capfd):
+    root, _ = smb_tree
+
+    def fail(*args, **kwargs):
+        raise ValueError("sensitive detail") from socket.gaierror(11001, "sensitive detail")
+
+    monkeypatch.setattr(exchange.smbclient, "stat", fail)
+    exchange._worker("metadata", root, "Номенклатура", "Номенклатура.json")
+    output = capfd.readouterr().out
+    result = json.loads(output)
+    assert result["error"] == "dns_failure"
+    assert result["message"] == exchange.SOURCE_MESSAGES["dns_failure"]
+    assert result["mechanism"] == "direct_smb"
+    assert result["details"][-1] == {"type": "gaierror", "errno": 11001}
+    assert "sensitive detail" not in output
+
+
+@pytest.mark.parametrize(
+    ("error", "code"),
+    [
+        (FileNotFoundError("sensitive detail"), "not_found"),
+        (SMBOSError(NtStatus.STATUS_OBJECT_NAME_NOT_FOUND, "sensitive detail"), "not_found"),
+        (SMBOSError(NtStatus.STATUS_BAD_NETWORK_NAME, "sensitive detail"), "network_unavailable"),
+        (SMBOSError(NtStatus.STATUS_SHARING_VIOLATION, "sensitive detail"), "sharing_violation"),
+        (PermissionError("sensitive detail"), "permission_denied"),
+        (TimeoutError("sensitive detail"), "timeout"),
+        (ConnectionError("sensitive detail"), "network_unavailable"),
+        (OSError("sensitive detail"), "metadata_failed"),
+    ],
+)
+def test_master_metadata_failure_is_classified_and_logged(tmp_path, monkeypatch, caplog, error, code):
+    def fail(*args):
+        raise error
+
+    monkeypatch.setattr(Exchange, "_stat", fail)
+    with pytest.raises(ExchangeError) as raised:
+        Exchange(tmp_path).file_metadata("Номенклатура", "Номенклатура.json")
+    assert raised.value.code == code
+    assert raised.value.message == exchange.SOURCE_MESSAGES[code]
+    assert type(error).__name__ in caplog.text and code in caplog.text
+    assert "sensitive detail" not in caplog.text
+
+
+def test_master_copy_failure_has_specific_message(tmp_path, monkeypatch, caplog):
+    folder = tmp_path / "Номенклатура"
+    folder.mkdir()
+    name = "Номенклатура.json"
+    (folder / name).write_text("{}", encoding="utf-8")
+    source = Exchange(tmp_path)
+    identity = source.file_metadata(folder.name, name)
+
+    def fail(*args):
+        raise OSError("sensitive detail")
+
+    monkeypatch.setattr(Exchange, "_open", fail)
+    with pytest.raises(ExchangeError) as raised:
+        source.copy_file(folder.name, name, tmp_path / "copied.json", identity)
+    assert raised.value.code == "copy_failed"
+    assert "operation=copy_file" in caplog.text and "OSError" in caplog.text
+    assert "sensitive detail" not in caplog.text
 
 
 def test_smb_credentials_files_are_passed_but_never_reported(smb_tree, tmp_path, monkeypatch):

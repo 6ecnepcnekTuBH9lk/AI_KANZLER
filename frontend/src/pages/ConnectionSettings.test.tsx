@@ -1,6 +1,7 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import App from "../App";
+import { Shell } from "../app/Shell";
 import { ConnectionSettingsCard } from "./ConnectionSettings";
 
 const location = "/api/settings/connections";
@@ -100,11 +101,68 @@ it("группирует административные пункты и выд
   );
   render(<App />);
   const group = screen.getByText("Администрирование").closest(".nav-group");
-  expect(Array.from(group?.querySelectorAll("a") ?? [], (link) => link.textContent)).toEqual(
-    ["Каталог проектов", "История операций", "API WB", "API Ozon", "API Яндекс Маркет", "API Lamoda", "Настройки"],
+  const entries = within(group as HTMLElement);
+  expect(entries.getAllByRole("link").map((link) => link.textContent?.replace(/\s+/g, " "))).toEqual(
+    ["Каталог проектов", "История операций", "Настройки", "API WB", "API Ozon", "API Яндекс Маркет", "API Lamoda", "Справочник номенклатуры 1С", "Сопоставление номенклатуры"],
   );
+  const separator = entries.getByRole("separator");
+  expect(separator.previousElementSibling).toHaveTextContent("Настройки");
+  expect(separator.nextElementSibling).toHaveTextContent("API WB");
   const link = screen.getByRole("link", { name: "API WB" });
   fireEvent.click(link);
   expect(await screen.findByRole("heading", { name: "API WB" })).toBeVisible();
   expect(link).toHaveAttribute("aria-current", "page");
+});
+
+it.each(["expanded", "compact", "mobile"])("показывает разные иконки административного меню в режиме %s", async (mode) => {
+  const matchMedia = vi.mocked(window.matchMedia).getMockImplementation()!;
+  vi.stubGlobal("matchMedia", (query: string) => ({
+    ...matchMedia(query),
+    matches: mode === "mobile" && query === "(max-width: 767px)",
+  }));
+  const sidebar = window.localStorage.getItem("kanzler-sidebar");
+  window.localStorage.removeItem("kanzler-sidebar");
+  try {
+    const view = render(<Shell path="/administration/master-data" lastJobs={{}}><div /></Shell>);
+    if (mode === "compact") {
+      fireEvent.click(screen.getByRole("button", { name: "Свернуть меню" }));
+      expect(screen.getByRole("button", { name: "Развернуть меню" })).toHaveAttribute("aria-expanded", "false");
+    }
+    if (mode === "mobile") fireEvent.click(screen.getByRole("button", { name: "Открыть меню" }));
+    expect(await screen.findByRole("navigation", { name: "Основная навигация" })).toBeVisible();
+    const icons = {
+      "Каталог проектов": "folder-open",
+      "История операций": "history",
+      "API WB": "shopping",
+      "API Ozon": "inbox",
+      "API Яндекс Маркет": "shop",
+      "API Lamoda": "skin",
+      "Справочник номенклатуры 1С": "database",
+      "Сопоставление номенклатуры": "link",
+      "Настройки": "setting",
+    };
+    for (const [name, icon] of Object.entries(icons)) {
+      const link = screen.getByRole("link", { name });
+      expect(link.querySelector("[data-icon]")).toHaveAttribute("data-icon", icon);
+    }
+    const registry = screen.getByRole("link", { name: "Справочник номенклатуры 1С" });
+    expect(registry).toHaveAttribute("aria-current", "page");
+    expect(registry).toHaveAttribute("href", "#/administration/master-data");
+    expect(within(registry.closest(".nav-group") as HTMLElement).getByRole("separator")).toBeInTheDocument();
+    if (mode === "compact") {
+      expect(registry.querySelector(".sr-only")).toHaveTextContent("Справочник номенклатуры 1С");
+    } else {
+      const label = registry.querySelector(".nav-title-lines");
+      expect(label?.textContent).toBe("Справочник\nноменклатуры 1С");
+      if (mode === "expanded") {
+        view.rerender(<Shell path="/settings" lastJobs={{}}><div /></Shell>);
+        expect(registry).not.toHaveAttribute("aria-current");
+        expect(label?.textContent).toBe("Справочник\nноменклатуры 1С");
+      }
+    }
+  } finally {
+    vi.unstubAllGlobals();
+    if (sidebar === null) window.localStorage.removeItem("kanzler-sidebar");
+    else window.localStorage.setItem("kanzler-sidebar", sidebar);
+  }
 });

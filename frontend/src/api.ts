@@ -12,6 +12,7 @@ export type Job = {
     | "seasonal_gmroi"
     | "corporate_gmroi"
     | "inventory_months"
+    | "product_matching"
     | "aged_stock";
   title: string;
   status: "queued" | "running" | "awaiting_review" | "completed" | "failed";

@@ -10,6 +10,7 @@ def test_application_copy_uses_plain_e():
     entities = re.compile(r"&#(?:1105|1025|x0*(?:451|401));", re.IGNORECASE)
     exceptions = {
         "backend/app/modules/certificates/normalization.py": ('.replace("ё", "е")',),
+        "backend/app/modules/master_data/catalog.py": ('.replace("ё", "е")',),
         "backend/app/modules/merchandise/importers.py": ('"Объём 2-й поставки", "Объем 2-й поставки"',),
         "backend/app/modules/merchandise/norms.py": (
             '"Утверждённый предел скидки"',
@@ -21,6 +22,7 @@ def test_application_copy_uses_plain_e():
         "backend/app/modules/tnved/alta.py": ('.replace("ё", "е")',),
         "backend/app/shared/excel.py": ('.replace("ё", "е")',),
         "frontend/src/app/Status.tsx": ('"Код определ\\u0451н"',),
+        "frontend/src/pages/masterDataPresentation.ts": (r"/([а-яё])([А-ЯЁ\d])/g",),
         "frontend/src/pages/MarketplaceDiagnosticsPage.tsx": (
             '.replaceAll("\\u0451", "е").replaceAll("\\u0401", "Е")',
         ),

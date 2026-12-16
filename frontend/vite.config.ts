@@ -4,5 +4,9 @@ export default defineConfig({
   plugins: [react()],
   build: { assetsInlineLimit: 0 },
   server: { proxy: { "/api": "http://127.0.0.1:8000" } },
-  test: { environment: "jsdom", setupFiles: ["./src/test-setup.ts"] },
+  test: {
+    environment: "jsdom",
+    setupFiles: ["./src/test-setup.ts"],
+    css: { include: [/style\.css\?inline$/] },
+  },
 });

@@ -2,12 +2,17 @@ import { useEffect, useState, type ReactNode } from "react";
 import { Drawer, Tooltip } from "antd";
 import {
   AppstoreOutlined,
-  ApiOutlined,
+  DatabaseOutlined,
   FolderOpenOutlined,
   HistoryOutlined,
+  InboxOutlined,
+  LinkOutlined,
   MenuFoldOutlined,
   MenuUnfoldOutlined,
   SettingOutlined,
+  ShopOutlined,
+  ShoppingOutlined,
+  SkinOutlined,
 } from "@ant-design/icons";
 import {
   moduleEntryHref,
@@ -15,6 +20,10 @@ import {
   ozonAdministrationRoute,
   yandexMarketAdministrationRoute,
   lamodaAdministrationRoute,
+  masterDataRoute,
+  masterDataTitle,
+  matchingRoute,
+  matchingTitle,
   stockKpiRoute,
   wbAdministrationRoute,
   type ModuleId,
@@ -57,6 +66,7 @@ export function Shell({
       <a
         className="nav-link"
         href={href}
+        aria-label={route === masterDataRoute || route === matchingRoute ? title : undefined}
         aria-current={
           path === route ||
           (route === stockKpiRoute && path.startsWith(route + "/"))
@@ -66,7 +76,11 @@ export function Shell({
         onClick={() => setOpenForPath(null)}
       >
         <span aria-hidden="true">{icon}</span>
-        <span className={compact ? "sr-only" : ""}>{title}</span>
+        {!compact && (route === masterDataRoute || route === matchingRoute) ? (
+          <span className="nav-title-lines">{title.replace(" ", "\n")}</span>
+        ) : (
+          <span className={compact ? "sr-only" : ""}>{title}</span>
+        )}
       </a>
     </Tooltip>
   );
@@ -100,11 +114,14 @@ export function Shell({
         <div className={compact ? "sr-only" : "nav-group-label"}>Администрирование</div>
         {navLink("/projects", "Каталог проектов", <FolderOpenOutlined />)}
         {navLink("/history", "История операций", <HistoryOutlined />)}
-        {navLink(wbAdministrationRoute, "API WB", <ApiOutlined />)}
-        {navLink(ozonAdministrationRoute, "API Ozon", <ApiOutlined />)}
-        {navLink(yandexMarketAdministrationRoute, "API Яндекс Маркет", <ApiOutlined />)}
-        {navLink(lamodaAdministrationRoute, "API Lamoda", <ApiOutlined />)}
         {navLink("/settings", "Настройки", <SettingOutlined />)}
+        <hr className="nav-admin-divider" />
+        {navLink(wbAdministrationRoute, "API WB", <ShoppingOutlined />)}
+        {navLink(ozonAdministrationRoute, "API Ozon", <InboxOutlined />)}
+        {navLink(yandexMarketAdministrationRoute, "API Яндекс Маркет", <ShopOutlined />)}
+        {navLink(lamodaAdministrationRoute, "API Lamoda", <SkinOutlined />)}
+        {navLink(masterDataRoute, masterDataTitle, <DatabaseOutlined />)}
+        {navLink(matchingRoute, matchingTitle, <LinkOutlined />)}
       </div>
     </nav>
   );

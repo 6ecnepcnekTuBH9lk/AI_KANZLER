@@ -10,7 +10,10 @@ from app.core.exceptions import BusinessError
 from app.shared.models import (
     LAMODA_DIAGNOSTIC_MODULE,
     MARKETPLACE_DIAGNOSTICS,
+    MASTER_DATA_MODULE,
     OZON_DIAGNOSTIC_MODULE,
+    PRIVATE_JOB_MODULES,
+    PRODUCT_MATCHING_MODULE,
     WB_DIAGNOSTIC_MODULE,
     YANDEX_MARKET_DIAGNOSTIC_MODULE,
     FileRecord,
@@ -22,6 +25,7 @@ from app.shared.models import (
 from sqlalchemy import delete, func, select
 
 logger = logging.getLogger(__name__)
+MASTER_DATA_TITLE = "Справочник номенклатуры 1С"
 
 
 def lock_history(db):
@@ -94,9 +98,14 @@ class JobExecutor:
         self.pool = ThreadPoolExecutor(max_workers=settings.workers, thread_name_prefix="kanzler")
         self._submit_lock = Lock()
 
-    def recover(self):
+    def recover(self, *, module=None):
+        target = (
+            Job.module == module
+            if module
+            else Job.module.not_in((MASTER_DATA_MODULE, PRODUCT_MATCHING_MODULE))
+        )
         with self.sessions.begin() as db:
-            for job in db.scalars(select(Job).where(Job.status.in_(["queued", "running"]))):
+            for job in db.scalars(select(Job).where(target, Job.status.in_(["queued", "running"]))):
                 job.status, job.message = (
                     "failed",
                     "Выполнение прервано перезапуском. Запустите обработку повторно.",
@@ -105,7 +114,16 @@ class JobExecutor:
                 job.finished_at = now()
 
     def submit(
-        self, module, files, options, *, identifier=None, deduplicate=False, runner=None, max_active=None
+        self,
+        module,
+        files,
+        options,
+        *,
+        identifier=None,
+        deduplicate=False,
+        runner=None,
+        max_active=None,
+        finalizer=None,
     ):
         admission_lock = self._submit_lock if deduplicate or max_active is not None else nullcontext()
         with admission_lock, self.sessions.begin() as db:
@@ -132,6 +150,8 @@ class JobExecutor:
                     OZON_DIAGNOSTIC_MODULE: "Ozon",
                     YANDEX_MARKET_DIAGNOSTIC_MODULE: "Яндекс Маркета",
                     LAMODA_DIAGNOSTIC_MODULE: "Lamoda",
+                    MASTER_DATA_MODULE: MASTER_DATA_TITLE,
+                    PRODUCT_MATCHING_MODULE: "Сопоставление номенклатуры",
                 }.get(module, "Анализ коллекции"),
                 file_ids=files,
                 options=options,
@@ -139,18 +159,26 @@ class JobExecutor:
             db.add(job)
             db.flush()
             identifier = job.id
-        if runner is None:
+        if finalizer is not None:
+            self.pool.submit(self._execute_with_finalizer, identifier, runner, finalizer)
+        elif runner is None:
             self.enqueue(identifier)
         else:
             self.pool.submit(self.execute, identifier, runner)
         return identifier
+
+    def _execute_with_finalizer(self, identifier, runner, finalizer):
+        try:
+            self.execute(identifier, runner)
+        finally:
+            finalizer()
 
     def enqueue(self, identifier):
         self.pool.submit(self.execute, identifier)
 
     def clear_history(self):
         removable = select(Job.id).where(
-            Job.module.not_in(MARKETPLACE_DIAGNOSTICS),
+            Job.module.not_in(PRIVATE_JOB_MODULES),
             Job.status.in_(["completed", "failed", "awaiting_review"]),
         )
         with self.sessions.begin() as db:
@@ -161,7 +189,7 @@ class JobExecutor:
             active = db.scalar(
                 select(func.count())
                 .select_from(Job)
-                .where(Job.module.not_in(MARKETPLACE_DIAGNOSTICS), Job.status.in_(["queued", "running"]))
+                .where(Job.module.not_in(PRIVATE_JOB_MODULES), Job.status.in_(["queued", "running"]))
             )
         return {"deleted": len(deleted_ids), "deleted_ids": deleted_ids, "active": active}
 
@@ -260,7 +288,7 @@ class JobExecutor:
                         if module == "shipment_schedule"
                         else "Уточните структуру документов",
                     )
-                elif module in MARKETPLACE_DIAGNOSTICS:
+                elif module in PRIVATE_JOB_MODULES or module == PRODUCT_MATCHING_MODULE:
                     job.output_path = str(output) if output else None
                     job.status = "failed" if result["outcome"] == "failed" else "completed"
                     job.progress, job.message, job.finished_at = 100, result["message"], now()
@@ -269,8 +297,8 @@ class JobExecutor:
                     job.status, job.progress, job.message, job.finished_at = "completed", 100, "Готово", now()
                 job.title = result.get("title", job.title)
         except Exception as exc:
-            if module in MARKETPLACE_DIAGNOSTICS:
-                logger.error("Marketplace job %s failed (%s)", identifier, type(exc).__name__)
+            if module in PRIVATE_JOB_MODULES or module == PRODUCT_MATCHING_MODULE:
+                logger.error("Data job %s failed (%s)", identifier, type(exc).__name__)
             else:
                 logger.exception("Job %s failed", identifier)
             error = (

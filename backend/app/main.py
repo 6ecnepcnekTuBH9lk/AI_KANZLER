@@ -18,11 +18,15 @@ from app.core.jobs import JobExecutor
 from app.modules.certificates.router import router as certificates_router
 from app.modules.certificates.service import run as certificates_run
 from app.modules.lamoda_diagnostics.router import router as lamoda_router
+from app.modules.master_data.router import router as master_router
+from app.modules.master_data.service import MasterService
 from app.modules.merchandise.router import router as merchandise_router
 from app.modules.merchandise.service import run as merchandise_run
 from app.modules.order_invoice_reconciliation.router import router as order_invoice_router
 from app.modules.order_invoice_reconciliation.service import run as order_invoice_run
 from app.modules.ozon_diagnostics.router import router as ozon_router
+from app.modules.product_matching.router import router as matching_router
+from app.modules.product_matching.service import MatchingService
 from app.modules.shipment_documents.router import router as shipment_documents_router
 from app.modules.shipment_documents.service import run as shipment_documents_run
 from app.modules.shipment_schedule.router import router as shipment_schedule_router
@@ -171,6 +175,20 @@ def create_app(settings=None, services=None):
             app.state.jobs = JobExecutor(settings, sessions, job_runners)
             cleanup.callback(app.state.jobs.close)
             app.state.jobs.recover()
+            app.state.master = (
+                MasterService(settings, app.state.jobs, connections)
+                if settings.master_exchange_dir is not None
+                else None
+            )
+            if app.state.master is not None:
+                cleanup.callback(app.state.master.close)
+                app.state.master.startup()
+            app.state.matching = None
+            if app.state.master is not None:
+                matching = MatchingService(settings, app.state.jobs, app.state.master)
+                app.state.matching = matching
+                cleanup.callback(matching.close)
+                matching.startup()
             yield
 
     app = FastAPI(title="KANZLER Business Platform", version="0.1.0", lifespan=lifespan)
@@ -228,6 +246,8 @@ def create_app(settings=None, services=None):
 
     app.include_router(shared_router)
     app.include_router(administration_router)
+    app.include_router(master_router)
+    app.include_router(matching_router)
     app.include_router(wildberries_router)
     app.include_router(ozon_router)
     app.include_router(yandex_market_router)

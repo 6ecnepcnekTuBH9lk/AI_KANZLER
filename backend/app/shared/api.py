@@ -2,7 +2,7 @@ from datetime import UTC
 from itertools import batched
 from pathlib import Path
 
-from app.shared.models import MARKETPLACE_DIAGNOSTICS, FileRecord, Job, RunRow
+from app.shared.models import PRIVATE_JOB_MODULES, FileRecord, Job, RunRow
 from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import FileResponse
 from sqlalchemy import func, select
@@ -47,18 +47,14 @@ def job_payload(job, db, files_by_id=None):
 
 def require_job(db, job_id, module=None):
     job = db.get(Job, job_id)
-    if (
-        not job
-        or (module and job.module != module)
-        or (module is None and job.module in MARKETPLACE_DIAGNOSTICS)
-    ):
+    if not job or (module and job.module != module) or (module is None and job.module in PRIVATE_JOB_MODULES):
         raise HTTPException(404, "Запуск не найден.")
     return job
 
 
 @router.get("/history")
 def history(request: Request, offset: int = Query(0, ge=0), limit: int = Query(50, ge=1, le=500)):
-    return history_page(request, offset, limit, Job.module.not_in(MARKETPLACE_DIAGNOSTICS))
+    return history_page(request, offset, limit, Job.module.not_in(PRIVATE_JOB_MODULES))
 
 
 def history_page(request, offset, limit, condition, *, serialize=job_payload):

@@ -148,6 +148,15 @@ input:focus-visible {
   padding-top: 11px;
   border-top: 1px solid var(--kanzler-line);
 }
+.nav-title-lines {
+  white-space: pre;
+  line-height: 1.35;
+}
+.nav-admin-divider {
+  border: 0;
+  border-top: 1px solid var(--kanzler-line);
+  margin: 8px 11px;
+}
 .nav-group-label {
   color: var(--kanzler-muted);
   font-size: 12px;
@@ -966,6 +975,176 @@ input:focus-visible {
   .ved-operation-progress[data-active="true"] .ved-operation-progress-fill {
     animation: none;
     background-position: 50% 50%;
+  }
+}
+.master-catalog-filters {
+  margin-block-end: var(--module-block-gap);
+}
+.master-catalog-search {
+  width: min(320px, 78vw);
+}
+.master-select {
+  width: min(var(--master-select-width, 196px), calc(100vw - 48px));
+}
+.master-select-sort {
+  --master-select-width: 268px;
+}
+.master-select-kind {
+  --master-select-width: 220px;
+}
+.master-select-collection,
+.master-select-brand {
+  --master-select-width: 248px;
+}
+.master-select-issue {
+  --master-select-width: 365px;
+}
+.master-select-popup .ant-select-item-option-content {
+  white-space: normal;
+  overflow-wrap: break-word;
+  text-overflow: clip;
+}
+.master-quarantine {
+  margin: 0 0 12px;
+  text-align: center;
+  font-size: 16px;
+  font-style: italic;
+  font-weight: 400;
+}
+.master-diagnostics-filters {
+  margin-block: 20px 14px;
+}
+.master-history-approve {
+  margin-block-end: var(--module-block-gap);
+}
+.master-data-table th.ant-table-cell {
+  white-space: normal;
+  word-break: normal;
+  overflow-wrap: normal;
+}
+.master-data-table td.ant-table-cell {
+  white-space: normal;
+  word-break: normal;
+  overflow-wrap: break-word;
+}
+.master-data-table .ant-table-cell.master-table-nowrap {
+  white-space: nowrap;
+  padding-inline: 8px;
+}
+.master-data-table td.master-table-multiline,
+.master-data-record .ant-descriptions-item-content {
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+}
+.master-data-table .ant-btn-link {
+  max-width: 100%;
+  padding-inline: 0;
+  height: auto;
+  white-space: normal;
+}
+.master-data-record .ant-descriptions-item-label {
+  width: min(38%, 240px);
+  overflow-wrap: anywhere;
+}
+.master-overview-tables {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--module-block-gap);
+}
+.matching-stack {
+  width: 100%;
+}
+.matching-select {
+  width: min(264px, 76vw);
+}
+.matching-table .ant-table-cell {
+  overflow-wrap: break-word;
+}
+.matching-table .ant-table-thead .ant-table-cell {
+  overflow-wrap: normal;
+  word-break: normal;
+}
+.matching-table .ant-btn-link {
+  height: auto;
+  padding-inline: 0;
+  white-space: normal;
+}
+.ant-modal .matching-detail-header {
+  margin-block-end: var(--module-block-gap);
+}
+.matching-detail,
+.matching-detail-section,
+.matching-candidates {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--module-block-gap);
+}
+.matching-detail-section,
+.matching-candidates {
+  gap: 8px;
+}
+.matching-detail > .ant-btn {
+  justify-self: start;
+}
+.matching-detail .matching-detail-title {
+  margin: 0;
+}
+.matching-detail .ant-alert ul {
+  margin-block: 0;
+}
+.matching-candidate {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) repeat(2, clamp(5.25rem, 18vw, 7.5rem));
+  align-items: start;
+  gap: 8px;
+}
+.matching-candidate > .ant-typography {
+  overflow-wrap: anywhere;
+}
+.matching-candidate > .ant-btn {
+  padding-inline: 4px;
+}
+.master-overview-tables table {
+  width: 100%;
+  table-layout: fixed;
+  border: 1px solid var(--kanzler-rule);
+  border-spacing: 0;
+  border-radius: 8px;
+  overflow: hidden;
+  background: var(--kanzler-paper);
+}
+.master-overview-tables :is(th, td) {
+  padding: 8px 16px;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.master-overview-tables th {
+  width: 58%;
+  border-right: 1px solid var(--kanzler-rule);
+  background: var(--kanzler-hover);
+  color: var(--kanzler-muted);
+  font-weight: normal;
+}
+.master-overview-tables tr:not(:last-child) > * {
+  border-bottom: 1px solid var(--kanzler-rule);
+}
+@media (min-width: 992px) {
+  .master-overview-tables {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    row-gap: 0;
+  }
+  .master-overview-tables :is(table, tbody) {
+    display: grid;
+    grid-row: span 8;
+    grid-template-rows: subgrid;
+  }
+  .master-overview-tables tr {
+    display: grid;
+    grid-template-columns: minmax(0, 58%) minmax(0, 1fr);
+    align-content: stretch;
+  }
+  .master-overview-tables th {
+    width: auto;
   }
 }
 .sales-quality {

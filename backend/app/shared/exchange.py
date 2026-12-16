@@ -2,6 +2,7 @@
 
 import errno
 import json
+import logging
 import os
 import re
 import socket
@@ -38,6 +39,8 @@ KPI_SOURCES = {
 REMOTE_PROBE_TIMEOUT = 12
 REMOTE_IO_TIMEOUT = 25
 _overrides = ContextVar("smb_overrides", default=None)
+log = logging.getLogger("app.exchange")
+SOURCE_OPERATION_FAILURES = {"metadata": "metadata_failed", "copy_file": "copy_failed"}
 SOURCE_MESSAGES = {
     "not_configured": "Каталог обмена с 1С не настроен.",
     "invalid_path": "Указан некорректный путь к источнику обмена с 1С.",
@@ -49,6 +52,13 @@ SOURCE_MESSAGES = {
     "missing_directory": "Папка модуля в каталоге обмена отсутствует.",
     "missing_file": "В папке инструмента отсутствуют выгрузки JSON.",
     "timeout": "Истекло время ожидания сетевого источника 1С.",
+    "unstable_file": "Файл изменился во время чтения. Повторите проверку.",
+    "not_found": "Файл выгрузки 1С не найден.",
+    "network_unavailable": "Сетевой ресурс обмена с 1С недоступен.",
+    "metadata_failed": "Не удалось получить метаданные файла выгрузки 1С.",
+    "copy_failed": "Не удалось скопировать файл выгрузки 1С.",
+    "unsafe_path": "Путь к выгрузке 1С ведет за пределы каталога или к неподдерживаемому типу файла.",
+    "sharing_violation": "Файл выгрузки занят другим процессом. Повторите проверку после завершения выгрузки.",
 }
 
 
@@ -176,19 +186,56 @@ def _access_code(error, missing):
         or winerror in {86, 1219, 1244, 1326, 1385, 1909}
     ):
         return "authentication_failed"
-    if winerror in {51, 53, 54, 59, 64, 121, 1222, 1231, 1232, 1236}:
+    if winerror == 121 or status == NtStatus.STATUS_IO_TIMEOUT:
+        return "timeout"
+    if winerror in {51, 53, 54, 59, 64, 1222, 1231, 1232, 1236} or status in {
+        NtStatus.STATUS_BAD_NETWORK_NAME,
+        NtStatus.STATUS_NETWORK_NAME_DELETED,
+    }:
         return "network_unavailable"
-    if isinstance(error, PermissionError) or winerror in {5, 65} or status == NtStatus.STATUS_ACCESS_DENIED:
+    if winerror in {32, 33} or status == NtStatus.STATUS_SHARING_VIOLATION:
+        return "sharing_violation"
+    error_number = getattr(error, "errno", None)
+    if (
+        isinstance(error, PermissionError)
+        or winerror in {5, 65}
+        or status == NtStatus.STATUS_ACCESS_DENIED
+        or error_number in {errno.EACCES, errno.EPERM}
+    ):
         return "permission_denied"
     if (
         isinstance(error, (FileNotFoundError, NotADirectoryError))
-        or status == NtStatus.STATUS_BAD_NETWORK_NAME
+        or error_number in {errno.ENOENT, errno.ENOTDIR}
+        or status == NtStatus.STATUS_NO_SUCH_FILE
     ):
         return missing
     return "unavailable"
 
 
 ACCESS_ERRORS = (ExchangeError, OSError, RuntimeError, ValueError, SMBException)
+
+
+def _source_failure(operation, error):
+    if isinstance(error, ExchangeError):
+        return error
+    code = _access_code(error, "not_found")
+    if code == "unavailable":
+        code = SOURCE_OPERATION_FAILURES[operation]
+    return source_error(code)
+
+
+def _error_details(error):
+    # Exception text from a transport or a secret reader can contain credentials.
+    details = []
+    while error is not None:
+        item = {"type": type(error).__name__}
+        for key in ("errno", "winerror", "ntstatus", "status"):
+            value = getattr(error, key, None)
+            if type(value) is int:
+                item[key] = value
+        details.append(item)
+        error = error.__cause__
+    return details
 
 
 def _mechanism(value):
@@ -227,10 +274,29 @@ def _remote(operation, root, *args, timeout, overrides=None):
             output.seek(0)
             result = json.loads(output.readline())
         except subprocess.TimeoutExpired:
-            raise ExchangeError("timeout", "Истекло время ожидания сетевого источника 1С.") from None
-        except (OSError, subprocess.SubprocessError, ValueError):
+            if operation in SOURCE_OPERATION_FAILURES:
+                log.warning("1C exchange operation=%s code=timeout limit_seconds=%s", operation, timeout)
+            raise source_error("timeout") from None
+        except (OSError, subprocess.SubprocessError, ValueError) as error:
+            if operation in SOURCE_OPERATION_FAILURES:
+                failure = source_error(SOURCE_OPERATION_FAILURES[operation])
+                log.warning(
+                    "1C exchange operation=%s code=%s error=%s",
+                    operation,
+                    failure.code,
+                    _error_details(error),
+                )
+                raise failure from None
             raise ExchangeError("unavailable", "Не удалось выполнить чтение сетевого источника 1С.") from None
         if "error" in result:
+            if operation in SOURCE_OPERATION_FAILURES:
+                log.warning(
+                    "1C exchange operation=%s mechanism=%s code=%s error=%s",
+                    operation,
+                    result["mechanism"],
+                    result["error"],
+                    result["details"],
+                )
             raise ExchangeError(result["error"], result["message"])
         return result, output.read() if operation == "read" else b""
 
@@ -404,6 +470,84 @@ class Exchange:
                 code = "missing_directory" if isinstance(error, FileNotFoundError) else "unavailable"
             raise source_error(code) from None
 
+    def file_metadata(self, module: str, name: str):
+        if self.root is not None and is_unc(self.root):
+            return _remote(
+                "metadata", self.root, module, name, timeout=REMOTE_IO_TIMEOUT, overrides=self.overrides
+            )[0]["identity"]
+        try:
+            return self._file_metadata(module, name)
+        except ExchangeError as error:
+            log.warning("1C exchange operation=metadata code=%s error=%s", error.code, _error_details(error))
+            raise
+
+    def _file_metadata(self, module, name):
+        try:
+            if self.root is not None and (
+                "\x00" in str(self.root)
+                or (is_unc(self.root) and not PureWindowsPath(self.root).is_absolute())
+            ):
+                raise source_error("invalid_path")
+            directory = self.directory(module)
+            path = self._child(directory, name)
+            if not self.direct_smb and (directory / name).is_symlink():
+                raise source_error("unsafe_path")
+            metadata = self._stat(path)
+            if not stat.S_ISREG(metadata.st_mode):
+                raise source_error("unsafe_path")
+            return list(_identity(metadata))
+        except ExchangeError:
+            raise
+        except ACCESS_ERRORS as error:
+            raise _source_failure("metadata", error) from error
+
+    def copy_file(self, module: str, name: str, target: Path, expected, *, timeout=900):
+        if self.root is not None and is_unc(self.root):
+            return _remote(
+                "copy_file",
+                self.root,
+                module,
+                name,
+                target,
+                json.dumps(expected),
+                timeout=timeout,
+                overrides=self.overrides,
+            )[0]
+        try:
+            return self._copy_file(module, name, target, expected)
+        except ExchangeError as error:
+            log.warning("1C exchange operation=copy_file code=%s error=%s", error.code, _error_details(error))
+            raise
+
+    def _copy_file(self, module, name, target, expected):
+        before = self._file_metadata(module, name)
+        if before != expected or not 0 < before[2] <= self.max_bytes:
+            raise ExchangeError("unstable_file", "Источник изменился или превышает допустимый размер.")
+        digest = sha256()
+        count = 0
+        try:
+            path = self._child(self.directory(module), name)
+            with self._open(path) as stream, Path(target).open("xb") as output:
+                opened = list(_identity(os.fstat(stream.fileno()))) if not self.direct_smb else before
+                if opened[:4] != before[:4]:
+                    raise source_error("unstable_file")
+                while block := stream.read(1024 * 1024):
+                    count += len(block)
+                    if count > before[2]:
+                        raise source_error("unstable_file")
+                    output.write(block)
+                    digest.update(block)
+                closed = list(_identity(os.fstat(stream.fileno()))) if not self.direct_smb else before
+            if count != before[2] or opened != closed or self._file_metadata(module, name) != before:
+                raise source_error("unstable_file")
+        except ExchangeError:
+            raise
+        except ACCESS_ERRORS as error:
+            if getattr(error, "filename", None) == os.fspath(target):
+                raise source_error("copy_failed") from error
+            raise _source_failure("copy_file", error) from error
+        return {"bytes": count, "sha256": digest.hexdigest()}
+
     def read(self, module: str, name: str) -> Snapshot:
         if self.startup_error:
             raise source_error(self.startup_error)
@@ -471,6 +615,12 @@ def _worker(operation, root, *args):
             result = _probe_root(root)
         elif operation == "files":
             result = {"files": Exchange(root)._files(*args)}
+        elif operation == "metadata":
+            result = {"identity": Exchange(root)._file_metadata(*args)}
+        elif operation == "copy_file":
+            module, name, target, expected = args
+            identity = json.loads(expected)
+            result = Exchange(root, identity[2])._copy_file(module, name, target, identity)
         elif operation == "read":
             module, name, max_bytes = args
             snapshot = Exchange(root, int(max_bytes))._read(module, name)
@@ -478,12 +628,21 @@ def _worker(operation, root, *args):
         else:
             raise ValueError("Unknown exchange operation")
     except ACCESS_ERRORS as error:
-        result = {
-            "error": _access_code(error, "not_found"),
-            "message": error.message
-            if isinstance(error, ExchangeError)
-            else "Не удалось прочитать источник 1С.",
-        }
+        if operation in SOURCE_OPERATION_FAILURES:
+            failure = _source_failure(operation, error)
+            result = {
+                "error": failure.code,
+                "message": failure.message,
+                "mechanism": _mechanism(root),
+                "details": _error_details(error),
+            }
+        else:
+            result = {
+                "error": _access_code(error, "not_found"),
+                "message": error.message
+                if isinstance(error, ExchangeError)
+                else "Не удалось прочитать источник 1С.",
+            }
     sys.stdout.buffer.write(json.dumps(result, ensure_ascii=True).encode("ascii") + b"\n")
     sys.stdout.buffer.write(raw)
 

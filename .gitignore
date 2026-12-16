@@ -31,6 +31,7 @@ frontend/dist/
 .env-*
 !.env.example
 config.yaml
+config.local.*
 secrets/
 credentials/
 secrets.*
@@ -56,10 +57,11 @@ credentials.*
 *.sqlite3-journal
 
 # Runtime data
-data/uploads/
-data/results/
-data/database/
-/data/reference/
+/data/
+/runtime/
+/staging/
+/audit-results/
+/reports/confidential/
 /test-results/
 /release/
 /docs/source-review/
@@ -114,7 +116,6 @@ bridge.json
 /backend/app/resources/tnved-code-filler/
 /onec-exchange.local.json
 *.skill
-/data/exchange/
 GMROI_Поставки_Партии/
 GMROI_Коллекций/
 *.bsl
@@ -126,3 +127,4 @@ TIM.json
 Aged_Stock.json
 Весна-Лето *.json
 Осень-Зима *.json
+**/Номенклатура/Номенклатура.json

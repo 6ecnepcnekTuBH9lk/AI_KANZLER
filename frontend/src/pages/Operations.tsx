@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Alert, Button, Empty, Table } from "antd";
 import { DownloadOutlined } from "@ant-design/icons";
 import { allRows, api, isRunning, type Job } from "../api";
-import { modules, moduleHref } from "../config/modules";
+import { matchingRoute, matchingTitle, modules, moduleHref } from "../config/modules";
 import { Status } from "../app/Status";
 
 const bilingualRoutes = {
@@ -184,8 +184,9 @@ export function Operations({ limit }: { limit?: number }) {
             render: (value) =>
               value === "delivery_gmroi"
                 ? "GMROI поставок и партий"
-                : (modules.find((module) => module.id === value)?.title ??
-                  value),
+                : value === "product_matching"
+                  ? matchingTitle
+                  : (modules.find((module) => module.id === value)?.title ?? value),
           },
           {
             title: "Статус",
@@ -200,6 +201,11 @@ export function Operations({ limit }: { limit?: number }) {
               const module = modules.find((module) => module.id === job.module);
               return (
                 <div className="operation-actions">
+                  {job.module === "product_matching" && (
+                    <Button size="small" href={`#${matchingRoute}`}>
+                      Открыть
+                    </Button>
+                  )}
                   {module && (
                     <Button
                       size="small"

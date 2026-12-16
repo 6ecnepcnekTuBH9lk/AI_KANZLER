@@ -21,7 +21,7 @@ export const departments = [
 ] as const;
 
 export type Department = (typeof departments)[number];
-export type ModuleId = Job["module"];
+export type ModuleId = Exclude<Job["module"], "product_matching">;
 type Module = {
   id: ModuleId;
   title: string;
@@ -156,6 +156,10 @@ export const stockKpiRoute = "/modules/stock_kpi";
 export const wbAdministrationRoute = "/administration/api-wb";
 export const ozonAdministrationRoute = "/administration/api-ozon";
 export const yandexMarketAdministrationRoute = "/administration/api-yandex-market";
+export const masterDataTitle = "Справочник номенклатуры 1С";
+export const masterDataRoute = "/administration/master-data";
+export const matchingRoute = "/administration/product-matching";
+export const matchingTitle = "Сопоставление номенклатуры";
 export const lamodaAdministrationRoute = "/administration/api-lamoda";
 export const legacyWbRoute = "/projects/mup-ros";
 

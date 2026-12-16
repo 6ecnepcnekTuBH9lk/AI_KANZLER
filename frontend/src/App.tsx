@@ -34,7 +34,7 @@ import { modules, moduleHref, type ModuleId } from "./config/modules";
 import { HomePage } from "./pages/HomePage";
 import { HistoryPage } from "./pages/HistoryPage";
 import { ProjectsPage } from "./pages/ProjectsPage";
-import { lamodaAdministrationRoute, legacyWbRoute, ozonAdministrationRoute, stockKpiRoute, wbAdministrationRoute, yandexMarketAdministrationRoute } from "./config/modules";
+import { lamodaAdministrationRoute, masterDataRoute, matchingRoute, legacyWbRoute, ozonAdministrationRoute, stockKpiRoute, wbAdministrationRoute, yandexMarketAdministrationRoute } from "./config/modules";
 import { ConnectionSettingsCard } from "./pages/ConnectionSettings";
 
 const { Title, Text } = Typography;
@@ -1161,6 +1161,8 @@ const StockKpiPage = lazy(() =>
 const SalesChart = lazy(() => import("./pages/SalesChart"));
 const WildberriesPage = lazy(() => import("./pages/WildberriesPage"));
 const OzonPage = lazy(() => import("./pages/OzonPage"));
+const MasterDataPage = lazy(() => import("./pages/MasterDataPage"));
+const ProductMatchingPage = lazy(() => import("./pages/ProductMatchingPage"));
 const LamodaPage = lazy(() => import("./pages/LamodaPage"));
 const YandexMarketPage = lazy(() => import("./pages/YandexMarketPage"));
 
@@ -1229,6 +1231,10 @@ export default function App() {
           <WildberriesPage jobId={jobId} />
         ) : path === ozonAdministrationRoute ? (
           <OzonPage jobId={jobId} />
+        ) : path === masterDataRoute ? (
+          <MasterDataPage />
+        ) : path === matchingRoute ? (
+          <ProductMatchingPage />
         ) : path === lamodaAdministrationRoute ? (
           <LamodaPage jobId={jobId} />
         ) : path === yandexMarketAdministrationRoute ? (

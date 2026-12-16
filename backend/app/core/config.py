@@ -14,7 +14,6 @@ ROOT = Path(__file__).resolve().parents[3]
 RESOURCES = ROOT / "backend/app/resources"
 DEFAULT_JOB_WORKERS = 10
 MAX_JOB_WORKERS = 10
-DEFAULT_EXCHANGE_DIR = r"\\dfs-srv\KANZLER_AI_UT11"
 
 
 def load_local_env(path: Path | None = None) -> bool:
@@ -84,6 +83,11 @@ class Settings:
     lamoda_diagnostics: bool = False
     lamoda: dict[str, str] = field(default_factory=dict, repr=False)
     lamoda_limits: ExportLimits = field(default_factory=ExportLimits)
+    master_exchange_dir: Path | str | None = None
+    master_auto: bool = False
+    master_reserve_mib: int = 2048
+    master_review_drop_pct: int | None = None
+    master_review_issue_growth_pp: int | None = None
 
     def resolve_exchange(self, overrides=None):
         if self.exchange_dir is None:
@@ -108,9 +112,11 @@ class Settings:
                 f"KANZLER_JOB_WORKERS должна быть целым числом от 1 до {MAX_JOB_WORKERS}."
             ) from exc
         override = os.getenv("KANZLER_1C_EXCHANGE_DIR", "").strip()
-        exchange_dir = DEFAULT_EXCHANGE_DIR
+        exchange_dir = None
         if override:
             exchange_dir = override if is_unc(override) else Path(override)
+        master_override = os.getenv("KANZLER_MASTER_EXCHANGE_DIR")
+        master_dir = exchange_dir if master_override is None else master_override.strip() or None
         return cls(
             data,
             os.getenv("KANZLER_DATABASE_URL", f"sqlite:///{(data / 'database/platform.db').as_posix()}"),
@@ -135,6 +141,13 @@ class Settings:
                 for name in ("client_id", "client_secret", "seller_id")
             },
             lamoda_limits=ExportLimits.from_env(os.getenv, prefix="KANZLER_LAMODA_"),
+            master_exchange_dir=master_dir,
+            master_auto=os.getenv("KANZLER_MASTER_AUTO", "1") == "1",
+            master_reserve_mib=int(os.getenv("KANZLER_MASTER_RESERVE_MIB", "2048")),
+            master_review_drop_pct=int(v) if (v := os.getenv("KANZLER_MASTER_REVIEW_DROP_PCT")) else None,
+            master_review_issue_growth_pp=int(v)
+            if (v := os.getenv("KANZLER_MASTER_REVIEW_GROWTH_PP"))
+            else None,
         )
 
 
