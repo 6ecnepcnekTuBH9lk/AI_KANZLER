@@ -9,6 +9,7 @@ from threading import Lock
 from time import monotonic, sleep
 
 import httpx
+from app.core import telemetry
 from app.shared.marketplaces.wildberries.limits import MIB, mib_text
 from app.shared.strict_json import finite_json, object_fields
 
@@ -47,6 +48,7 @@ ENDPOINTS = {
         "analytics", "POST", "/api/analytics/v1/stocks-report/seller-warehouses", 20, True
     ),
     "finance": Endpoint("finance", "POST", "/api/finance/v1/sales-reports/detailed", 60, True),
+    "settlement": Endpoint("finance", "POST", "/api/finance/v1/sales-reports/list", 60, True),
     "sales_funnel": Endpoint("analytics", "POST", "/api/analytics/v3/sales-funnel/products", 20),
 }
 
@@ -92,6 +94,7 @@ class RateLimiter:
         self.clock, self.wait = clock, wait
         self._lock = Lock()
         self._next = {}
+        self._retry = {}
 
     def acquire(self, key, interval, deadline, on_wait):
         while True:
@@ -102,17 +105,27 @@ class RateLimiter:
                 delay = self._next.get(key, 0) - now
                 if delay <= 0:
                     self._next[key] = now + interval
+                    self._retry.pop(key, None)
                     return
                 if delay > MAX_RATE_WAIT_SECONDS:
                     raise WildberriesError("rate_limit")
                 if now + delay >= deadline:
                     raise WildberriesError("time_limit")
+                quota = self._retry.get(key, 0) < self._next.get(key, 0)
             on_wait()
-            self.wait(delay)
+            started = self.clock()
+            with telemetry.waiting(delay):
+                self.wait(delay)
+            telemetry.waited(self.clock() - started, quota=quota)
 
-    def defer(self, key, seconds):
+    def defer(self, key, seconds, *, quota=True):
         with self._lock:
-            self._next[key] = max(self._next.get(key, 0), self.clock() + seconds)
+            until = self.clock() + seconds
+            self._next[key] = max(self._next.get(key, 0), until)
+            if not quota:
+                self._retry[key] = until
+            else:
+                self._retry.pop(key, None)
 
 
 @dataclass(frozen=True)
@@ -228,6 +241,7 @@ class WildberriesClient:
         for attempt in range(MAX_ATTEMPTS):
             self.limiter.acquire(key, endpoint.interval, deadline, on_wait)
             try:
+                telemetry.attempted()
                 with self._http.stream(
                     endpoint.method,
                     url,
@@ -235,14 +249,15 @@ class WildberriesClient:
                     **arguments,
                 ) as response:
                     status = response.status_code
+                    telemetry.responded(status)
                     if status == 429:
                         delay = retry_delay(response.headers, max(endpoint.interval, 2 ** (attempt + 1)))
                         self.limiter.defer(key, delay)
-                        error = WildberriesError("rate_limit", status)
+                        error = WildberriesError("rate_limit", status, retry_after_seconds=math.ceil(delay))
                         if delay > MAX_RATE_WAIT_SECONDS:
                             raise error
                         if self.limiter.clock() + delay >= deadline:
-                            raise WildberriesError("time_limit", status)
+                            raise WildberriesError("time_limit", status, retry_after_seconds=math.ceil(delay))
                     elif status == 204 and endpoint.accepts_204:
                         return ApiResponse([], b"null", status)
                     elif status == 200:
@@ -268,7 +283,7 @@ class WildberriesClient:
             if attempt == MAX_ATTEMPTS - 1:
                 raise error from None
             if error.code != "rate_limit":
-                self.limiter.defer(key, 2 ** (attempt + 1))
+                self.limiter.defer(key, 2 ** (attempt + 1), quota=False)
 
     def _decode(self, response, deadline):
         raw = bytearray()

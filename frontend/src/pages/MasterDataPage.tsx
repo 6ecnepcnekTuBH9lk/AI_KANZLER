@@ -1,3 +1,4 @@
+import { useJournal, runTime } from "./Journal";
 import { useEffect, useState } from "react";
 import {
   Alert,
@@ -110,6 +111,8 @@ type Operation = {
   created_at: string;
   finished_at?: string;
   error?: { message: string };
+  started_at?: string;
+  result?: { counts?: Record<string, number>; outcome?: string };
   trigger?: string;
   action?: string;
   version?: Version;
@@ -130,10 +133,10 @@ type Status = {
   operation?: Operation;
 };
 type State<T> = { key: string; refresh: number; result?: T; error?: string };
-const date = (v?: string) => (v ? new Date(v).toLocaleString("ru-RU") : "—");
+const date = (v?: string) => (v ? new Date(v).toLocaleString("ru-RU", { timeZone: "Europe/Moscow" }) : "-");
 const size = (v?: number) =>
   v == null
-    ? "—"
+    ? "-"
     : (v / 1048576).toLocaleString("ru-RU", { maximumFractionDigits: 1 }) +
       " МиБ";
 const count = (v: number) => v.toLocaleString("ru-RU");
@@ -271,7 +274,7 @@ function checkInterval({ automatic, interval_seconds }: Status) {
 }
 
 function importDuration(seconds?: number) {
-  if (seconds == null) return "—";
+  if (seconds == null) return "-";
   const tenths = Math.round(seconds * 10);
   const minutes = Math.floor(tenths / 600);
   const remaining = format((tenths % 600) / 10) + " с";
@@ -407,7 +410,7 @@ function issueColumns([
       "severity",
       "Уровень",
       level,
-      (value) => levels[String(value)] || "—",
+      (value) => levels[String(value)] || "-",
     ),
     field("message", "Проблема", problem),
     field("characteristic_label", "Характеристика", characteristic),
@@ -693,7 +696,7 @@ function Diagnostics({ v, open }: { v: Version; open: (id: string) => void }) {
           {
             title: "Уровень",
             width: "18%",
-            render: (_, r) => levels[r.level] || "—",
+            render: (_, r) => levels[r.level] || "-",
           },
           {
             title: "Проблема",
@@ -786,9 +789,15 @@ function History({
 }) {
   const [page, setPage] = useState(1);
   const [selected, setSelected] = useState<Operation>();
+  const [nonce, setNonce] = useState(0);
+  const journal = useJournal<Operation>("/api/journals/master", "обновления справочника", () => {
+    setSelected(undefined);
+    setPage(1);
+    setNonce(value => value + 1);
+  });
   const data = useRead<Page<Operation>>(
     "/history?offset=" + (page - 1) * 25,
-    String(serial),
+    serial + ":" + nonce,
     4000,
   );
   const message =
@@ -799,6 +808,7 @@ function History({
       : selected?.message);
   return (
     <>
+      <Card className="wb-history-card" title="История обновления справочника" extra={journal.actions}>
       {state.pending_review && (
         <Button
           className="master-history-approve"
@@ -815,39 +825,22 @@ function History({
         dataSource={data?.result?.items || []}
         loading={!data}
         className="master-data-table"
-        scroll={{ x: 760 }}
-        pagination={{
-          current: page,
-          pageSize: 25,
-          total: data?.result?.total || 0,
-          onChange: setPage,
-          showSizeChanger: false,
-        }}
+        scroll={{ x: 1230 }}
+        pagination={{ current: page, pageSize: 25, total: data?.result?.total || 0, onChange: setPage, showSizeChanger: false }}
         columns={[
-          { title: "Начало", render: (_, r) => date(r.created_at) },
-          { title: "Окончание", render: (_, r) => date(r.finished_at) },
-          {
-            title: "Запуск",
-            render: (_, r) =>
-              r.trigger === "automatic" ? "Автоматически" : "Вручную",
-          },
-          { title: "Статус", render: (_, r) => states[r.status] || "—" },
-          {
-            title: "Время",
-            render: (_, r) =>
-              r.finished_at
-                ? format(
-                    (Date.parse(r.finished_at) - Date.parse(r.created_at)) /
-                      1000,
-                  ) + " с"
-                : "—",
-          },
-          { title: "Выгрузка", render: (_, r) => date(r.version?.formed_at) },
-          {
-            title: "JSON / SQLite",
-            render: (_, r) =>
-              size(r.version?.bytes) + " / " + size(r.version?.sqlite_bytes),
-          },
+          { title: "Дата", render: (_, r) => date(r.started_at ?? r.created_at) },
+          { title: "Тип запуска", render: (_, r) => r.trigger === "automatic" ? "Автоматический" : r.trigger === "manual" ? "Ручной" : "-" },
+          { title: "Длительность", render: (_, r) => runTime(r.started_at, r.finished_at) },
+          ...[["items", "Получено"], ["characteristics", "Характеристики"], ["costs", "Себестоимость, записей"]].map(([field, title]) => ({
+            title, render: (_: unknown, r: Operation) => {
+              const counts = r.result?.counts ?? (r.action === "import" && r.result?.outcome !== "unchanged" ? r.version?.summary?.counts : undefined);
+              return counts?.[field] == null ? "-" : count(counts[field]);
+            },
+          })),
+          { title: "Результат", render: (_, r) => r.result?.outcome === "unchanged" ? "Без изменений" :
+            r.result?.outcome === "review" ? "Требует проверки" :
+            r.status === "completed" && r.action === "rollback" ? "Выполнен возврат" :
+            r.status === "completed" && r.action === "approve" ? "Версия активирована" : states[r.status] || "-" },
           {
             title: "Версия",
             render: (_, r) =>
@@ -857,7 +850,7 @@ function History({
                   ? "Предыдущая"
                   : r.version && state.protected.includes(r.version.id)
                     ? "Защищена"
-                    : states[r.version?.status || ""] || "—",
+                    : states[r.version?.status || ""] || "-",
           },
           {
             title: "Подробнее",
@@ -867,8 +860,10 @@ function History({
               </Button>
             ),
           },
+          journal.column(data?.result?.items || []),
         ]}
       />
+      </Card>
       <Modal
         open={!!selected}
         title="Операция справочника номенклатуры"
@@ -975,7 +970,7 @@ export default function MasterDataPage() {
         />
       )}
       {state.operation && (
-        <OperationStatusBar job={state.operation} formatMessage={userText} />
+        <OperationStatusBar timeZone="Europe/Moscow" job={state.operation} formatMessage={userText} />
       )}
       {state.active ? (
         <OverviewVersion v={state.active} />

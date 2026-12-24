@@ -14,6 +14,7 @@ import {
 } from "antd";
 import { DownloadOutlined } from "@ant-design/icons";
 import { allRows, api, format, isRunning, type Job } from "../api";
+import { displaySeparators } from "../app/displayText";
 import { ModuleEmptyState, vedEmptyMessage } from "../app/ModuleEmptyState";
 import { OperationStatusBar } from "../app/OperationStatusBar";
 import { PageHeader } from "../app/PageHeader";
@@ -120,12 +121,6 @@ const percentages = new Intl.NumberFormat("ru-RU", {
   style: "percent",
   maximumFractionDigits: 2,
 });
-const displayComparisonText = (value: string) =>
-  value.replace(
-    "Цена не сопоставима — разные валюты",
-    "Цена не сопоставима - разные валюты",
-  );
-
 function LinesTable({ rows, preview }: { rows: Row[]; preview: boolean }) {
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState<string>();
@@ -158,7 +153,7 @@ function LinesTable({ rows, preview }: { rows: Row[]; preview: boolean }) {
           placeholder="Все статусы"
           options={[
             ...new Set(rows.map((row) => String(row.status_label))),
-          ].map((value) => ({ value, label: displayComparisonText(value) }))}
+          ].map((value) => ({ value, label: displaySeparators(value) }))}
           value={status}
           onChange={setStatus}
         />
@@ -190,12 +185,12 @@ function LinesTable({ rows, preview }: { rows: Row[]; preview: boolean }) {
                       : "warning"
                 }
               >
-                {displayComparisonText(String(value ?? ""))}
+                {displaySeparators(String(value ?? ""))}
               </Tag>
             ) : field.startsWith("qty_") ? (
               format(value, "quantity")
             ) : (
-              value || "—"
+              value || "-"
             ),
         }))}
         expandable={{
@@ -210,7 +205,7 @@ function LinesTable({ rows, preview }: { rows: Row[]; preview: boolean }) {
                       {key.endsWith("_pct")
                         ? percentages.format(Number(row[key]))
                         : key === "description"
-                          ? displayComparisonText(String(row[key]))
+                          ? displaySeparators(String(row[key]))
                           : String(row[key])}
                     </dd>
                   </div>
@@ -460,7 +455,7 @@ export function OrderInvoicePage({
               const { id, title, options, multiple, comparison } = prompt;
               return (
                 <fieldset key={id} className="order-invoice-question">
-                  <legend>{title}</legend>
+                  <legend>{displaySeparators(title)}</legend>
                   {comparison ? (
                     <MatchQuestion
                       prompt={prompt}
@@ -476,7 +471,7 @@ export function OrderInvoicePage({
                       disabled={busy}
                       value={Array.isArray(answers[id]) ? answers[id] : []}
                       options={Object.entries(options).map(
-                        ([value, label]) => ({ value, label }),
+                        ([value, label]) => ({ value, label: displaySeparators(label) }),
                       )}
                       onChange={(value) =>
                         setAnswers({ ...answers, [id]: value.map(String) })
@@ -488,7 +483,7 @@ export function OrderInvoicePage({
                       disabled={busy}
                       value={answers[id]}
                       options={Object.entries(options).map(
-                        ([value, label]) => ({ value, label }),
+                        ([value, label]) => ({ value, label: displaySeparators(label) }),
                       )}
                       onChange={(event) =>
                         setAnswers({ ...answers, [id]: event.target.value })

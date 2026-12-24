@@ -3,6 +3,7 @@ import { App as AntApp, ConfigProvider } from "antd";
 import { afterEach, expect, it, vi } from "vitest";
 import { api } from "../api";
 import { ProjectsPage } from "./ProjectsPage";
+import { chooseFullDownload, openSource, sourceFixture } from "./marketplaceTestFixtures";
 import WildberriesPage from "./WildberriesPage";
 
 vi.mock("../api", async (importOriginal) => ({
@@ -20,6 +21,13 @@ const row = {
 
 function respond(configured: boolean, overrides: Record<string, unknown> = {}, enabled = true) {
   vi.mocked(api).mockImplementation(async (url: string) => {
+    if (url.startsWith("/api/catalog-automation/connectors/wb/download/preview?")) return { notices: [] } as never;
+    if (url === "/api/catalog-automation/connectors/wb") return [
+      sourceFixture("wb", "products", "Каталог товаров", { available: configured }),
+      sourceFixture("wb-finance", "finance", "Финансовые отчеты", { available: configured }),
+      sourceFixture("wb-orders", "orders", "Заказы", { available: configured }),
+      sourceFixture("wb-settlement", "settlement", "Сводки реализации и суммы к оплате", { available: configured }),
+    ] as never;
     const path = url.slice(prefix.length);
     const fixtures: Record<string, unknown> = {
       "/availability": { enabled },
@@ -44,28 +52,28 @@ it("показывает отсутствие токена и блокирует
   respond(false);
   render(<WildberriesPage jobId={null} />);
   expect(await screen.findByText("Токен не обнаружен")).toBeVisible();
-  expect(screen.getByRole("heading", { name: "API WB" })).toBeVisible();
-  expect(screen.getByText("Получение данных Wildberries для последующего анализа продаж.")).toBeVisible();
+  expect(screen.getByRole("heading", { name: "API Wildberries" })).toBeVisible();
+  expect(screen.getByText("Подключение, ручное получение данных и регламентные задания Wildberries.")).toBeVisible();
   const check = screen.getByRole("button", { name: "Проверить подключение" });
   expect(check).toBeDisabled();
   expect(check).toHaveClass("ant-btn-default");
-  expect(screen.getByRole("button", { name: "Получить данные" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Получить все доступные данные" })).toBeDisabled();
   const clear = screen.getByRole("button", { name: "Очистить историю" });
   expect(clear).toBeDisabled();
   expect(clear).toHaveClass("ant-btn-default");
   expect(clear.querySelector(".anticon-delete")).toBeInTheDocument();
   expect(clear.closest(".ant-card-head")).toHaveTextContent("История технических операций");
-  expect(screen.getByLabelText("Начало периода:")).toBeDisabled();
-  expect(screen.queryByText(/МСК|Проверка подключения показывает|Период применяется/)).not.toBeInTheDocument();
+  expect(screen.queryByLabelText("Начало периода:")).not.toBeInTheDocument();
+  expect(screen.queryByRole("tab")).not.toBeInTheDocument();
   expect(api).not.toHaveBeenCalledWith(expect.stringMatching(/\/(connection|downloads)$/), expect.anything());
   expect(document.querySelector(".ved-operation-status")).toBeNull();
 });
 
-it("показывает MUP/ROS как запланированный проект без административной ссылки", () => {
+it("открывает аналитику из каталога проектов отдельно от диагностики WB", () => {
   render(<ProjectsPage />);
-  const project = screen.getByRole("heading", { name: "MUP/ROS" }).closest(".project-card") as HTMLElement;
-  expect(project).toHaveTextContent("Планируется");
-  expect(within(project).queryByRole("link")).not.toBeInTheDocument();
+  const project = screen.getByRole("heading", { name: "Аналитика маркетплейсов" }).closest(".project-card") as HTMLElement;
+  expect(project).toHaveTextContent("Частично реализован");
+  expect(within(project).getByRole("link")).toHaveAttribute("href", "#/modules/marketplace_analytics");
 });
 
 it("в отключенной среде не загружает статус и операции даже по прямой ссылке", async () => {
@@ -90,25 +98,32 @@ it("запускает проверку подключения и показыв
   expect(await screen.findByText("Нет доступа")).toBeVisible();
   expect(api).toHaveBeenCalledWith(`${prefix}/connection`, { method: "POST" });
   expect(screen.getByText("403")).toBeVisible();
+  const finance = await openSource("Финансовые отчеты");
+  expect(finance.queryByRole("button", { name: "Проверить подключение" })).not.toBeInTheDocument();
+  expect(finance.getByRole("button", { name: "Получить данные" })).toBeDisabled();
+  expect(vi.mocked(api).mock.calls.filter(([url]) => url === `${prefix}/connection`)).toHaveLength(1);
 });
 
 it("передает выбранный режим и даты только для источников с периодом", async () => {
   respond(true, { "/downloads": { id: metadata.id } });
   render(<WildberriesPage jobId={null} />);
   expect(await screen.findByText("Токен настроен")).toBeVisible();
-  expect(screen.queryByRole("checkbox", { name: "Выбрать все источники" })).not.toBeInTheDocument();
-  const sources = within(document.querySelector(".wb-source-options") as HTMLElement).getAllByRole("checkbox");
-  expect(sources).toHaveLength(8);
-  sources.filter((source) => !(source as HTMLInputElement).checked).forEach((source) => fireEvent.click(source));
-  fireEvent.click(screen.getByRole("radio", { name: "Полное получение" }));
-  fireEvent.click(screen.getByRole("button", { name: "Получить данные" }));
+  expect(screen.queryByRole("radio")).not.toBeInTheDocument();
+  const products = await openSource("Каталог товаров");
+  expect(products.queryByLabelText("Начало периода:")).not.toBeInTheDocument();
+  const finance = await openSource("Финансовые отчеты");
+  await waitFor(() => expect(products.getByRole("button", { name: "Получить данные" })).toBeVisible());
+  const start = (finance.getByLabelText("Начало периода:") as HTMLInputElement).value;
+  const end = (finance.getByLabelText("Конец периода:") as HTMLInputElement).value;
+  await chooseFullDownload(finance);
+  fireEvent.click(finance.getByRole("button", { name: "Получить данные" }));
   await waitFor(() => {
     const entry = vi.mocked(api).mock.calls.find(([url]) => url === `${prefix}/downloads`);
-    expect(entry).toBeDefined();
-    const data = JSON.parse(String(entry?.[1]?.body));
-    expect(data.sources).toHaveLength(8);
-    expect(data).toMatchObject({ mode: "full", start: config.start, end: config.end, finance_period: "weekly" });
+    expect(JSON.parse(String(entry?.[1]?.body))).toEqual({
+      sources: ["finance"], mode: "full", start, end, finance_period: "weekly",
+    });
   });
+  expect(products.getByTitle("Пробное получение")).toBeVisible();
 });
 
 it("показывает прогресс задания", async () => {
@@ -117,7 +132,7 @@ it("показывает прогресс задания", async () => {
     "/jobs/operation": { ...metadata, status: "running", progress: 30, message: "Ожидание лимита API" },
   });
   render(<WildberriesPage jobId={null} />);
-  fireEvent.click(await screen.findByRole("button", { name: "Получить данные" }));
+  fireEvent.click((await openSource("Каталог товаров")).getByRole("button", { name: "Получить данные" }));
   expect(await screen.findByText("Ожидание лимита API")).toBeVisible();
   expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "30");
 });
@@ -131,9 +146,7 @@ it("показывает фактический прогресс финансо�
   });
   render(<WildberriesPage jobId={null} />);
   await screen.findByText("Токен настроен");
-  fireEvent.click(screen.getByRole("radio", { name: "Полное получение" }));
-  fireEvent.click(screen.getByRole("checkbox", { name: "Карточки товаров" }));
-  fireEvent.click(screen.getByRole("checkbox", { name: "Финансовые отчеты" }));
+  await chooseFullDownload(await openSource("Финансовые отчеты"));
   fireEvent.change(screen.getByLabelText("Начало периода:"), { target: { value: "2026-11-01" } });
   fireEvent.change(screen.getByLabelText("Конец периода:"), { target: { value: "2026-11-30" } });
   fireEvent.click(screen.getByRole("button", { name: "Получить данные" }));
@@ -155,10 +168,10 @@ it("показывает причину неполной выгрузки и с�
     } },
   });
   render(<WildberriesPage jobId={null} />);
-  fireEvent.click(await screen.findByRole("button", { name: "Получить данные" }));
+  fireEvent.click((await openSource("Финансовые отчеты")).getByRole("button", { name: "Получить данные" }));
   expect(await screen.findByText(`${message} (HTTP 200)`)).toBeVisible();
-  expect(screen.getByRole("link", { name: "Скачать JSON" })).toHaveAttribute("href", `${prefix}/jobs/operation/data/finance`);
-  expect(screen.getByRole("link", { name: "Скачать манифест" })).toHaveAttribute("href", `${prefix}/jobs/operation/data/manifest`);
+  expect(screen.getByText("Скачать JSON").closest("a")).toHaveAttribute("href", `${prefix}/jobs/operation/data/finance`);
+  expect(screen.getByText("Скачать манифест").closest("a")).toHaveAttribute("href", `${prefix}/jobs/operation/data/manifest`);
   expect(api).not.toHaveBeenCalledWith(`${prefix}/jobs/operation/data/finance`, expect.anything());
 });
 
@@ -227,7 +240,7 @@ it("открывает сохраненную проверку и сохраня
     "/history?offset=0&limit=10": { total: 1, items: [{ ...metadata, id: "check", status: "completed", kind: "connection", outcome: "complete" }] },
   });
   render(<WildberriesPage jobId={null} />);
-  fireEvent.click(await screen.findByRole("button", { name: "Получить данные" }));
+  fireEvent.click((await openSource("Каталог товаров")).getByRole("button", { name: "Получить данные" }));
   const currentResult = await screen.findByText("Результаты получения");
   expect(screen.queryByText("Сохранены текущие данные")).not.toBeInTheDocument();
   const expand = await screen.findByRole("button", { name: "Раскрыть детали операции" });
@@ -260,14 +273,15 @@ it("раздельно отображает проверку, получение
   });
   render(<WildberriesPage jobId={null} />);
   const check = await screen.findByRole("button", { name: "Проверить подключение" });
-  const get = screen.getByRole("button", { name: "Получить данные" });
+  const get = (await openSource("Каталог товаров")).getByRole("button", { name: "Получить данные" });
   expect(get).toHaveClass("ant-btn-primary");
-  const statusAfter = (button: HTMLElement) => button.closest(".ant-card")?.nextElementSibling;
+  const statusAfter = (button: HTMLElement) => button.closest(".marketplace-source-card")?.querySelector(".ved-operation-status") ??
+    button.closest(".ant-card")?.querySelector(".ved-operation-status");
   fireEvent.click(check);
   await screen.findAllByText("Проверка выполнена");
   const initialCheck = statusAfter(check);
   expect(initialCheck?.querySelector("time")).toHaveAttribute("datetime", firstTime);
-  expect(statusAfter(get)).not.toHaveClass("ved-operation-status");
+  expect(statusAfter(get)).toBeFalsy();
   fireEvent.click(get);
   const manifest = (await screen.findByText("Скачать манифест")).closest("a");
   expect(screen.getAllByText("Скачать манифест")).toHaveLength(1);
@@ -304,9 +318,7 @@ it("отправляет полный календарный месяц и по�
   });
   render(<WildberriesPage jobId={null} />);
   await screen.findByText("Токен настроен");
-  fireEvent.click(screen.getByRole("radio", { name: "Полное получение" }));
-  fireEvent.click(screen.getByRole("checkbox", { name: "Карточки товаров" }));
-  fireEvent.click(screen.getByRole("checkbox", { name: "Заказы" }));
+  await chooseFullDownload(await openSource("Заказы"));
   fireEvent.change(screen.getByLabelText("Начало периода:"), { target: { value: "2026-11-01" } });
   fireEvent.change(screen.getByLabelText("Конец периода:"), { target: { value: "2026-11-30" } });
   fireEvent.click(screen.getByRole("button", { name: "Получить данные" }));
@@ -323,8 +335,7 @@ it("показывает раскрываемую ошибку для недос
   respond(true, { "/downloads": new Error(message) });
   render(<WildberriesPage jobId={null} />);
   await screen.findByText("Токен настроен");
-  fireEvent.click(screen.getByRole("radio", { name: "Полное получение" }));
-  fireEvent.click(screen.getByRole("checkbox", { name: "Заказы" }));
+  await chooseFullDownload(await openSource("Заказы"));
   fireEvent.change(screen.getByLabelText("Начало периода:"), { target: { value: "2026-09-01" } });
   fireEvent.click(screen.getByRole("button", { name: "Получить данные" }));
   const summary = await screen.findByText(/Заказы: минимальная дата/);
@@ -343,10 +354,10 @@ it("сохраняет сведения о неудачной выгрузке �
           diagnostic: { message: "Превышен лимит запросов.", http_status: 429 } }] } },
   });
   render(<WildberriesPage jobId={null} />);
-  const get = await screen.findByRole("button", { name: "Получить данные" });
+  const get = (await openSource("Каталог товаров")).getByRole("button", { name: "Получить данные" });
   fireEvent.click(get);
   expect(await screen.findByText("Некоторые источники недоступны.")).toBeInTheDocument();
-  expect(get.closest(".ant-card")?.nextElementSibling).toHaveTextContent("Ошибка получения данных.");
+  expect(get.closest(".marketplace-source-card")?.querySelector(".ved-operation-status")).toHaveTextContent("Ошибка получения данных.");
   expect(screen.getByText("Превышен лимит запросов. (HTTP 429)")).toBeInTheDocument();
   expect(screen.getByText("Дней: 1 из 30")).toBeInTheDocument();
   expect(screen.getByText("Часть файлов операции отсутствует в хранилище.")).toBeInTheDocument();
@@ -374,8 +385,11 @@ function renderHistory(jobId: string | null = null) {
 }
 
 async function openClearDialog() {
-  fireEvent.click(screen.getByRole("button", { name: "Очистить историю" }));
-  return screen.findByRole("dialog", { name: "Очистить историю технических операций?" });
+  const clear = screen.getByRole("button", { name: "Очистить историю" });
+  await waitFor(() => expect(clear).toBeEnabled());
+  fireEvent.click(clear);
+  await screen.findByText("Очистить историю технических операций и удалить связанные результаты?");
+  return screen.findByRole("dialog");
 }
 
 it("показывает подтверждение и сохраняет историю при отмене", async () => {
@@ -383,7 +397,7 @@ it("показывает подтверждение и сохраняет ист
   renderHistory();
   await screen.findByRole("cell", { name: "Карточки товаров" });
   const dialog = await openClearDialog();
-  expect(dialog).toHaveTextContent("Все завершенные технические операции Wildberries и связанные с ними сохраненные результаты будут удалены. Отменить это действие невозможно.");
+  expect(dialog).toHaveTextContent("Все завершенные технические операции Wildberries и связанные с ними исходные выгрузки и сохраненные результаты будут удалены. Отменить это действие невозможно.");
   expect(within(dialog).getByRole("button", { name: "Очистить" })).toHaveClass("ant-btn-dangerous");
   fireEvent.click(within(dialog).getByRole("button", { name: "Отмена" }));
   await waitFor(() => expect(dialog).not.toBeVisible());
@@ -419,8 +433,8 @@ it("очищает историю со второй страницы, сбрас
   renderHistory("operation");
   await screen.findByRole("cell", { name: "Карточки товаров" });
   expect(await screen.findAllByText("Прежняя проверка")).toHaveLength(6);
-  fireEvent.click(screen.getByRole("checkbox", { name: "Заказы" }));
-  fireEvent.click(screen.getByRole("radio", { name: "Полное получение" }));
+  const orders = await openSource("Заказы");
+  await chooseFullDownload(orders);
   fireEvent.change(screen.getByLabelText("Начало периода:"), { target: { value: "2026-11-01" } });
   fireEvent.click(screen.getByRole("button", { name: "Получить данные" }));
   await screen.findByText("Результаты получения");
@@ -439,8 +453,8 @@ it("очищает историю со второй страницы, сбрас
   expect(screen.queryByText("Результаты получения")).not.toBeInTheDocument();
   expect(screen.queryByText("Прежняя проверка")).not.toBeInTheDocument();
   expect(document.querySelector(".ved-operation-status")).toBeNull();
-  expect(screen.getByRole("checkbox", { name: "Заказы" })).toBeChecked();
-  expect(screen.getByRole("radio", { name: "Полное получение" })).toBeChecked();
+  expect(screen.getByRole("button", { name: "Заказы" })).toHaveAttribute("aria-expanded", "true");
+  expect(orders.getByTitle("Полное получение")).toBeVisible();
   expect(screen.getByLabelText("Начало периода:")).toHaveValue("2026-11-01");
   expect(screen.getByText("Токен настроен")).toBeVisible();
   expect(screen.getByRole("button", { name: "Получить данные" })).toBeEnabled();
@@ -492,7 +506,7 @@ it("показывает сводку, длительность и столбе�
     ["", "Дата", "Операция", "Источники", "Период", "Записей", "Длительность", "Статус", ""],
   );
   expect(await scope.findByRole("cell", { name: "Карточки товаров, Заказы +1" })).toBeVisible();
-  expect(scope.getByRole("cell", { name: "01.11.2026 — 30.11.2026 + снимок" })).toBeVisible();
+  expect(scope.getByRole("cell", { name: "01.11.2026 - 30.11.2026 + снимок" })).toBeVisible();
   expect(scope.getByRole("cell", { name: /22\s057/ })).toBeVisible();
   expect(scope.getByRole("cell", { name: "1 мин. 12 сек." })).toBeVisible();
   const check = scope.getByRole("row", { name: /Проверка подключения 6 категорий API/ });
@@ -527,26 +541,43 @@ it("удаляет выбор с двух страниц и оставляет �
     return routes(...args);
   });
   renderHistory();
-  const sales = await screen.findByRole("row", { name: /Получение данных Продажи и возвраты/ });
+  const historyTitle = await screen.findByText("История технических операций", { selector: ".ant-card-head-title" });
+  const history = within(historyTitle.closest<HTMLElement>(".wb-history-card")!);
+  const selectPage = () => history.getByRole("checkbox", { name: "Выбрать все операции текущей страницы" });
+  const deleteSelected = () => history.getByRole("button", { name: "Удалить выбранные (2)" });
+  const sales = (await history.findByText("Продажи и возвраты", { selector: ".wb-history-text" })).closest("tr")!;
   const salesSelection = within(sales).getByRole("checkbox");
   fireEvent.click(salesSelection);
   expect(within(sales).getByRole("button", { name: "Раскрыть детали операции" })).toBeVisible();
-  expect(screen.getByRole("checkbox", { name: "Выбрать все операции текущей страницы" })).toBePartiallyChecked();
-  fireEvent.click(screen.getByRole("button", { name: "Получить данные" }));
+  expect(selectPage()).toBePartiallyChecked();
+  fireEvent.click((await openSource("Каталог товаров")).getByRole("button", { name: "Получить данные" }));
   await screen.findByText("Результаты получения");
   fireEvent.click(screen.getByText("2", { selector: ".ant-pagination-item a" }));
-  await screen.findByRole("row", { name: /Получение данных Финансовые отчеты/ });
-  fireEvent.click(screen.getByRole("checkbox", { name: "Выбрать все операции текущей страницы" }));
-  fireEvent.click(screen.getByRole("button", { name: "Удалить выбранные (2)" }));
-  const dialog = await screen.findByRole("dialog", { name: "Удалить выбранные операции?" });
+  await history.findByText("Финансовые отчеты", { selector: ".wb-history-text" });
+  fireEvent.click(selectPage());
+  fireEvent.click(deleteSelected());
+  await screen.findByText("Удалить выбранные операции и их результаты (2)?");
+  const dialog = await screen.findByRole("dialog");
   expect(dialog).toHaveTextContent("(2)");
   fireEvent.click(within(dialog).getByRole("button", { name: "Отмена" }));
   await waitFor(() => expect(dialog).not.toBeVisible());
   expect(vi.mocked(api).mock.calls.some(([url, options]) => url === selectionUrl && options?.method === "DELETE")).toBe(false);
-  fireEvent.click(screen.getByRole("button", { name: "Удалить выбранные (2)" }));
-  fireEvent.click(within(await screen.findByRole("dialog", { name: "Удалить выбранные операции?" })).getByRole("button", { name: "Удалить" }));
+  fireEvent.click(deleteSelected());
+  await screen.findByText("Удалить выбранные операции и их результаты (2)?");
+  fireEvent.click(within(await screen.findByRole("dialog")).getByRole("button", { name: "Удалить" }));
   expect(await screen.findByText("Выбранные операции удалены")).toBeVisible();
-  expect(await screen.findByRole("cell", { name: "Карточки товаров" })).toBeVisible();
+  expect(await history.findByText("Карточки товаров", { selector: ".wb-history-text" })).toBeVisible();
   expect(screen.getByText("Результаты получения")).toBeVisible();
   expect(api).toHaveBeenCalledWith(selectionUrl, expect.objectContaining({ method: "DELETE", body: '{"ids":["other","last"]}' }));
+});
+
+it("показывает контрольное получение в истории без идентификатора цикла", async () => {
+  respond(true, { "/history?offset=0&limit=10": { total: 1, items: [{
+    ...metadata, status: "completed", kind: "download", outcome: "complete", mode: "full",
+    trigger: "control", control_cycle: "077a361f29f346fcbf5c80868767c30e",
+    summary: { sources: ["products"], duration_seconds: 30, records: 2 },
+  }] } });
+  render(<WildberriesPage jobId={null} />);
+  expect(await screen.findByText("Контрольное получение")).toBeVisible();
+  expect(screen.queryByText(/077a361f/)).not.toBeInTheDocument();
 });

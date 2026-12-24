@@ -3,7 +3,9 @@ from datetime import date
 from hashlib import sha256
 from pathlib import Path
 
+from app.core import telemetry
 from app.modules.wildberries_diagnostics.storage import ExportStorage, storage_error
+from app.shared.marketplaces.control import control_budget
 from app.shared.marketplaces.wildberries.client import (
     CONNECT_TIMEOUT_SECONDS,
     HOSTS,
@@ -148,7 +150,7 @@ def collect_source(client, source, options, folder, update, other_budget, budget
         source_budget = len(requested) * STATISTICS_DAY_SECONDS
     elif source == "finance":
         source_budget = STATISTICS_DAY_SECONDS if trial else limits.finance_seconds
-    deadline = client.limiter.clock() + source_budget
+    deadline = client.limiter.clock() + control_budget(options, source_budget)
     applied_start = requested[0] if requested else start
     summary = {
         "source": source,
@@ -221,6 +223,7 @@ def collect_source(client, source, options, folder, update, other_budget, budget
                     del part, parts
                     summary["pages"] += 1
                     summary["records"] += len(page.records)
+                    telemetry.counters(records=summary["records"], pages=None if source in STATISTICS else summary["pages"])
                     summary["bytes"] = stream.tell() + 2
                     if pagination is not None:
                         limit = page.parameters["limit"]
@@ -342,7 +345,10 @@ def run(client, _files, options, directory: Path, progress, _sessions, *, storag
                 progress(percent, message)
 
             started = client.limiter.clock()
-            summaries.append(collect_source(client, source, options, directory, update, other_budget, budget))
+            source_options = {**options, **options.get("source_periods", {}).get(source, {})}
+            summaries.append(
+                collect_source(client, source, source_options, directory, update, other_budget, budget)
+            )
             if source not in STATISTICS and source != "finance":
                 other_budget -= client.limiter.clock() - started
         if all(item["status"] == "failed" for item in summaries):
@@ -354,6 +360,9 @@ def run(client, _files, options, directory: Path, progress, _sessions, *, storag
         else:
             outcome, message = "complete", "Получение данных завершено."
         result.update(outcome=outcome, message=message)
+        from app.core.telemetry import attach
+
+        attach(result, options)
         manifest = directory / "manifest.json"
         try:
             write_json(manifest, result)

@@ -6,11 +6,13 @@ export function PageHeader({
   department,
   description,
   action,
+  parents = [],
 }: {
   title: string;
   department?: string;
   description?: string;
   action?: ReactNode;
+  parents?: { title: string; href: string }[];
 }) {
   return (
     <header className="page-heading">
@@ -19,6 +21,7 @@ export function PageHeader({
           items={[
             { title: <a href="#/">Главная</a> },
             ...(department ? [{ title: department }] : []),
+            ...parents.map(({ title, href }) => ({ key: href, title: <a href={href}>{title}</a> })),
             { title },
           ]}
         />

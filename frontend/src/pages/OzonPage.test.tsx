@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { App as AntApp } from "antd";
 import { afterEach, expect, it, vi } from "vitest";
+import { chooseFullDownload, openSource, sourceFixture } from "./marketplaceTestFixtures";
 import OzonPage from "./OzonPage";
 
 const prefix = "/api/ozon";
@@ -16,6 +17,9 @@ function page() {
 
 it("показывает отсутствующий API-ключ и сохраняет доступ к технической истории", async () => {
   const fetcher = vi.spyOn(globalThis, "fetch").mockImplementation(async (url) => {
+    if (url === "/api/catalog-automation/connectors/ozon") return Response.json([
+      sourceFixture("ozon", "products", "Каталог товаров", { available: false }),
+    ]);
     if (url === prefix + "/availability") return Response.json({ enabled: true });
     if (url === prefix + "/status") return Response.json({
       configured: false, client_id_configured: true, api_key_configured: false,
@@ -27,9 +31,9 @@ it("показывает отсутствующий API-ключ и сохран
   expect(await screen.findByText("Реквизиты не обнаружены")).toBeVisible();
   expect(screen.getByText("API-ключ Ozon", { exact: true })).toBeVisible();
   expect(screen.getByRole("button", { name: "Проверить подключение" })).toBeDisabled();
-  expect(screen.getByRole("button", { name: "Получить данные" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Получить все доступные данные" })).toBeDisabled();
   expect(await screen.findByText("Сохраненных операций пока нет")).toBeVisible();
-  expect(fetcher.mock.calls.every(([url]) => String(url).startsWith(prefix))).toBe(true);
+  expect(fetcher.mock.calls.every(([url]) => String(url).startsWith(prefix) || url === "/api/catalog-automation/connectors/ozon")).toBe(true);
 });
 
 it("передает календарный период Ozon и показывает обе строки состояния", async () => {
@@ -39,6 +43,14 @@ it("передает календарный период Ozon и показыв�
     finished_at: "2026-12-10T07:00:03Z", progress: 100, message: "Готово",
   };
   vi.spyOn(globalThis, "fetch").mockImplementation(async (url, options) => {
+    if (url === "/api/catalog-automation/connectors/ozon") return Response.json([
+      sourceFixture("ozon", "products", "Каталог товаров"),
+      sourceFixture("ozon-finance", "finance", "Финансовые начисления"),
+      sourceFixture("ozon-stocks_ozon", "stocks_ozon", "Остатки на складах Ozon"),
+      sourceFixture("ozon-stocks", "stocks", "Остатки товаров"),
+      sourceFixture("ozon-stocks_seller", "stocks_seller", "Остатки на складах продавца"),
+      sourceFixture("ozon-postings", "realization_postings", "Позаказный отчет о реализации", { schedule: null }),
+    ]);
     if (url === prefix + "/availability") return Response.json({ enabled: true });
     if (url === prefix + "/status") return Response.json({
       configured: true, start: "2026-11-01", end: "2026-11-30", last_connection: null,
@@ -65,18 +77,27 @@ it("передает календарный период Ozon и показыв�
   });
   page();
   await screen.findByText("Реквизиты настроены");
-  const group = within(document.querySelector(".wb-source-options") as HTMLElement);
-  expect(group.getAllByRole("checkbox")).toHaveLength(10);
-  const from = screen.getByLabelText("Начало периода:");
-  expect(from).toBeDisabled();
+  const postings = await screen.findByRole("button", { name: "Позаказный отчет о реализации" });
+  expect(screen.queryByRole("button", { name: "Остатки на складах Ozon" })).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Остатки товаров" })).toBeVisible();
+  expect(screen.getByRole("button", { name: "Остатки на складах продавца" })).toBeVisible();
+  expect(postings).toHaveAttribute("aria-expanded", "false");
+  expect(screen.queryByLabelText("Начало периода:")).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", { name: "Проверить подключение" }));
-  expect(await screen.findByText(/скоро истекает/)).toBeVisible();
-  fireEvent.click(group.getByRole("checkbox", { name: "Финансовые начисления" }));
-  expect(from).toBeEnabled();
-  fireEvent.click(screen.getByRole("radio", { name: "Полное получение" }));
-  fireEvent.click(screen.getByRole("button", { name: "Получить данные" }));
+  const warning = await screen.findByText(/скоро истекает/);
+  expect(warning).toBeVisible();
+  const authorization = screen.getByRole("cell", { name: "Общая авторизация" }).closest("tr")!;
+  const state = within(authorization).getByRole("cell", { name: /Реквизиты подтверждены/ });
+  expect(state).toHaveTextContent("Роли: Read only");
+  expect(state).toContainElement(warning);
+  expect(screen.getAllByText("Роли: Read only")).toHaveLength(1);
+  const finance = await openSource("Финансовые начисления");
+  fireEvent.change(finance.getByLabelText("Начало периода:"), { target: { value: "2026-11-01" } });
+  fireEvent.change(finance.getByLabelText("Конец периода:"), { target: { value: "2026-11-30" } });
+  await chooseFullDownload(finance);
+  fireEvent.click(finance.getByRole("button", { name: "Получить данные" }));
   await waitFor(() => expect(payloads).toEqual([
-    { sources: ["products", "finance"], mode: "full", start: "2026-11-01", end: "2026-11-30" },
+    { sources: ["finance"], mode: "full", start: "2026-11-01", end: "2026-11-30" },
   ]));
   expect(await screen.findByText("Данные Ozon получены частично.")).toBeVisible();
   expect(document.querySelectorAll(".ved-operation-status")).toHaveLength(2);

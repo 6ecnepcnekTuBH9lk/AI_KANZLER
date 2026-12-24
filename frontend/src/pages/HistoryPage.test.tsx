@@ -128,7 +128,7 @@ it(
     });
     for (const { job, downloads } of fixtures) {
       const open = openLinks.find(
-        (link) => link.getAttribute("aria-label") === `Открыть: ${job.title}`,
+        (link) => link.getAttribute("aria-label") === `Открыть: ${job.title.replaceAll("ё", "е").replaceAll("Ё", "Е")}`,
       );
       expect(open).toBeDefined();
       const links = [
@@ -158,9 +158,9 @@ async function openHistory(
       </AntApp>
     </ConfigProvider>,
   );
-  await screen.findByRole("link", { name: "Открыть: Сохранённый график" });
+  await screen.findAllByRole("link", { name: "Открыть: Сохраненный график" });
   fireEvent.click(screen.getByRole("button", { name: "Очистить историю" }));
-  return screen.findByRole("dialog", { name: "Очистить историю операций?" });
+  return screen.findByRole("dialog", { name: "Очистить всю историю операций и удалить связанные результаты?" });
 }
 
 it(
@@ -197,7 +197,7 @@ it(
       ),
     ).toBeVisible();
     expect(
-      screen.getByRole("link", { name: "Открыть: Сохранённый график" }),
+      screen.getByRole("link", { name: "Открыть: Сохраненный график" }),
     ).toBeVisible();
     await waitFor(() => expect(screen.getByRole("dialog")).toBeVisible());
   },
@@ -229,9 +229,10 @@ it(
       });
     const onCleared = vi.fn<(deletedIds: string[]) => void>();
     const dialog = await openHistory(onCleared);
+    expect(screen.queryByText("Удалить операции и результаты")).toBeNull();
     expect(
       within(dialog).getByText(
-        "Все сохраненные операции будут удалены из истории. Отменить это действие нельзя.",
+        /включая ранее скрытые/,
       ),
     ).toBeInTheDocument();
     fireEvent.click(
@@ -249,9 +250,36 @@ it(
       await screen.findByRole("link", { name: "Открыть: Активный график" }),
     ).toBeVisible();
     expect(
-      screen.queryByRole("link", { name: "Открыть: Сохранённый график" }),
+      screen.queryByRole("link", { name: "Открыть: Сохраненный график" }),
     ).not.toBeInTheDocument();
-    expect(fetcher).toHaveBeenCalledWith("/api/history", { method: "DELETE" });
+    expect(fetcher).toHaveBeenCalledWith("/api/journals/general", expect.objectContaining({ method: "DELETE", body: '{"all":true}' }));
     expect(onCleared).toHaveBeenCalledWith(["saved"]);
   },
 );
+
+it("сохраняет выбор на страницах и удаляет только выбранные строки журнала", async () => {
+  let items = Array.from({ length: 26 }, (_, i) => ({ ...operation, status: "completed", id: String(i) }));
+  const fetcher = vi.spyOn(globalThis, "fetch").mockImplementation(async (_, options) => {
+    if (options?.method === "DELETE") {
+      items = items.filter(row => !["0", "25"].includes(row.id));
+      return Response.json({ deleted: 2 });
+    }
+    return Response.json({ items, total: items.length });
+  });
+  render(<AntApp><HistoryPage onCleared={vi.fn()} /></AntApp>);
+  await screen.findByLabelText("Выбрать запись 1");
+  const title = "Выбрать все операции текущей страницы";
+  expect(screen.getByText("Удалить выбранные").closest("button")).toBeDisabled();
+  fireEvent.click(screen.getByLabelText("Выбрать запись 1"));
+  expect(within(document.querySelector("thead")!).getByLabelText(title)).toBePartiallyChecked();
+  fireEvent.click(screen.getByTitle("2"));
+  fireEvent.click(within(document.querySelector("thead")!).getByLabelText(title));
+  fireEvent.click(screen.getByText("Удалить выбранные (2)"));
+  const confirmation = await screen.findByRole("dialog", { name: "Удалить выбранные операции и их результаты (2)?" });
+  fireEvent.click(within(confirmation).getByRole("button", { name: "Удалить" }));
+  await screen.findByText("Удалено записей истории: 2");
+  expect(fetcher).toHaveBeenCalledWith("/api/journals/general", expect.objectContaining({
+    body: JSON.stringify({ ids: ["0", "25"] }),
+  }));
+  await waitFor(() => expect(screen.getAllByLabelText(/Выбрать запись/)).toHaveLength(24));
+}, 25000);

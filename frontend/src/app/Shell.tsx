@@ -2,30 +2,26 @@ import { useEffect, useState, type ReactNode } from "react";
 import { Drawer, Tooltip } from "antd";
 import {
   AppstoreOutlined,
+  ApiOutlined,
   DatabaseOutlined,
   FolderOpenOutlined,
   HistoryOutlined,
-  InboxOutlined,
   LinkOutlined,
   MenuFoldOutlined,
   MenuUnfoldOutlined,
   SettingOutlined,
-  ShopOutlined,
-  ShoppingOutlined,
-  SkinOutlined,
 } from "@ant-design/icons";
 import {
   moduleEntryHref,
   entryModules,
-  ozonAdministrationRoute,
-  yandexMarketAdministrationRoute,
-  lamodaAdministrationRoute,
+  marketplaceApiChildren,
+  marketplaceApiRoute,
+  marketplaceApiTitle,
   masterDataRoute,
   masterDataTitle,
   matchingRoute,
   matchingTitle,
   stockKpiRoute,
-  wbAdministrationRoute,
   type ModuleId,
 } from "../config/modules";
 import brand from "../assets/kanzler-symbol.png";
@@ -69,7 +65,8 @@ export function Shell({
         aria-label={route === masterDataRoute || route === matchingRoute ? title : undefined}
         aria-current={
           path === route ||
-          (route === stockKpiRoute && path.startsWith(route + "/"))
+          (route === stockKpiRoute && path.startsWith(route + "/")) ||
+          (route === marketplaceApiRoute && marketplaceApiChildren.includes(path))
             ? "page"
             : undefined
         }
@@ -116,10 +113,7 @@ export function Shell({
         {navLink("/history", "История операций", <HistoryOutlined />)}
         {navLink("/settings", "Настройки", <SettingOutlined />)}
         <hr className="nav-admin-divider" />
-        {navLink(wbAdministrationRoute, "API WB", <ShoppingOutlined />)}
-        {navLink(ozonAdministrationRoute, "API Ozon", <InboxOutlined />)}
-        {navLink(yandexMarketAdministrationRoute, "API Яндекс Маркет", <ShopOutlined />)}
-        {navLink(lamodaAdministrationRoute, "API Lamoda", <SkinOutlined />)}
+        {navLink(marketplaceApiRoute, marketplaceApiTitle, <ApiOutlined />)}
         {navLink(masterDataRoute, masterDataTitle, <DatabaseOutlined />)}
         {navLink(matchingRoute, matchingTitle, <LinkOutlined />)}
       </div>

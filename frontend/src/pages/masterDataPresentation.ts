@@ -1,6 +1,6 @@
 export type Row = Record<string, unknown>;
 
-const dash = "—";
+const dash = "-";
 const guid = /\b[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\b/gi;
 const compactGuid = /^(?=.*[a-f])[0-9a-f]{32}$/i;
 const referenceType =
@@ -50,7 +50,7 @@ export function dateValue(value: unknown) {
   const date = new Date(value);
   return Number.isNaN(date.getTime())
     ? userText(value)
-    : date.toLocaleString("ru-RU");
+    : date.toLocaleString("ru-RU", { timeZone: "Europe/Moscow" });
 }
 
 export function valueText(value: unknown): string {
@@ -274,10 +274,10 @@ const numericFields = new Set([
 ]);
 for (const dimension of dimensions) {
   labels[dimension] = dimension;
-  labels[dimension + "ЕдиницаИзмерения"] = dimension + " — единица измерения";
+  labels[dimension + "ЕдиницаИзмерения"] = dimension + " - единица измерения";
   labels[dimension + "Использовать"] = "Учитывать " + dimension.toLowerCase();
-  labels[dimension + "Числитель"] = dimension + " — числитель";
-  labels[dimension + "Знаменатель"] = dimension + " — знаменатель";
+  labels[dimension + "Числитель"] = dimension + " - числитель";
+  labels[dimension + "Знаменатель"] = dimension + " - знаменатель";
   logicalFields.add(dimension + "Использовать");
   for (const suffix of ["", "Числитель", "Знаменатель"])
     numericFields.add(dimension + suffix);

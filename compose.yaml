@@ -1,0 +1,22 @@
+services:
+  app:
+    build: .
+    image: ${KANZLER_IMAGE:-kanzler-ai:release}
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${KANZLER_PORT:-8000}:8000"
+    volumes:
+      - platform:/data
+    environment:
+      KANZLER_ALLOW_UPDATE_EXPORT: "1"
+    stop_grace_period: 2m
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=5)"]
+      interval: 30s
+      timeout: 8s
+      retries: 5
+      start_period: 2m
+volumes:
+  platform:
+    external: true
+    name: ${KANZLER_VOLUME:-kanzler-data}

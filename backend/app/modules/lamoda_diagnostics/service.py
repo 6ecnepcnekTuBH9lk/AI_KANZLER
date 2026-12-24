@@ -2,7 +2,9 @@ import json
 from hashlib import sha256
 from time import monotonic
 
+from app.core import telemetry
 from app.modules.yandex_market_diagnostics.service import atomic_json
+from app.shared.marketplaces.control import control_budget
 from app.shared.marketplaces.lamoda.client import LamodaError
 from app.shared.marketplaces.lamoda.sources import BASE, DATED, LABELS, MODELS, batches, pages
 from app.shared.marketplaces.wildberries.client import WildberriesError
@@ -118,7 +120,7 @@ def write_source(client, credentials, options, folder, row, budget, progress):
     index = row["files"]
     preview, digest = [], sha256()
     failures = row["failed_scopes"]
-    deadline = monotonic() + (900 if options["mode"] == "trial" else 90 * 60)
+    deadline = monotonic() + control_budget(options, 900 if options["mode"] == "trial" else 90 * 60)
 
     def count():
         row["http_responses"] += 1
@@ -200,6 +202,7 @@ def write_source(client, credentials, options, folder, row, budget, progress):
                                 row["records"] += len(records)
                             else:
                                 row["auxiliary_records"] += len(records)
+                            telemetry.counters(records=row["records"], pages=None if source == "stock_summary" else row["pages"])
                             if source in {"fbo_shipments", "fbs_shipments"} and method.path.endswith(
                                 "/items"
                             ):
@@ -300,6 +303,10 @@ def run(client, credentials, _files, options, directory, progress, _sessions, *,
         directory.mkdir(mode=0o700, parents=True)
         with storage.operation() as budget:
             for index, source in enumerate(options["sources"], 1):
+                models = options.get("source_models", {}).get(source, credentials)
+                source_credentials = {
+                    model: credential for model, credential in credentials.items() if model in models
+                }
                 period = None
                 if source in DATED:
                     period = {
@@ -319,7 +326,9 @@ def run(client, credentials, _files, options, directory, progress, _sessions, *,
                     "failed_scopes": [],
                     "fallbacks": [],
                     "models": [
-                        model.upper() for model in credentials if model in MODELS.get(source, ("fbo", "fbs"))
+                        model.upper()
+                        for model in source_credentials
+                        if model in MODELS.get(source, ("fbo", "fbs"))
                     ],
                 }
                 result["sources"].append(row)
@@ -328,7 +337,7 @@ def run(client, credentials, _files, options, directory, progress, _sessions, *,
                     progress((position - 1) * 100 // len(options["sources"]), text)
 
                 update(f"{LABELS[source]}. Начало получения.")
-                write_source(client, credentials, options, directory, row, budget, update)
+                write_source(client, source_credentials, options, directory, row, budget, update)
                 failures = row["failed_scopes"]
                 row["ended"] = not failures
                 if failures:
@@ -355,6 +364,9 @@ def run(client, credentials, _files, options, directory, progress, _sessions, *,
                 else "complete"
             )
             result.update(outcome=outcome, message=STATUS[outcome], received_at=now().isoformat())
+            from app.core.telemetry import attach
+
+            attach(result, options)
             atomic_json(manifest, result)
     except OSError as error:
         outcome = "partial" if any(row["download"] for row in result["sources"]) else "failed"

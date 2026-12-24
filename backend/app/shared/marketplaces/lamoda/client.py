@@ -4,25 +4,30 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
 from hashlib import sha256
+from math import ceil
 from random import uniform
 from threading import BoundedSemaphore, Lock
 from time import monotonic, sleep
 
 import httpx
+from app.core import telemetry
 
 API = "https://public-api-seller.lamoda.ru/api"
 MAX_RESPONSE = 32 * 1024 * 1024
 
 
 class LamodaError(Exception):
-    def __init__(self, code, message, status=None):
+    def __init__(self, code, message, status=None, *, retry_after_seconds=None):
         super().__init__(message)
         self.code, self.status = code, status
+        self.retry_after_seconds = retry_after_seconds
 
     def diagnostic(self):
         result = {"code": self.code, "message": str(self)}
         if self.status is not None:
             result["http_status"] = self.status
+        if self.retry_after_seconds is not None:
+            result["retry_after_seconds"] = self.retry_after_seconds
         return result
 
 
@@ -81,10 +86,12 @@ class LamodaClient:
         self, method, path, deadline, *, params=None, body=None, token=None, count=None, progress=None
     ):
         for attempt in range(4):
+            status = None
             if not self.requests.acquire(timeout=remaining(deadline)):
                 raise LamodaError("timeout", "Исчерпан бюджет ожидания запроса Lamoda.")
             try:
                 try:
+                    telemetry.attempted()
                     with self.http.stream(
                         method,
                         API + path,
@@ -97,6 +104,7 @@ class LamodaClient:
                         timeout=min(30, remaining(deadline)),
                     ) as response:
                         status = response.status_code
+                        telemetry.responded(status)
                         if count is not None:
                             count()
                         if status == 200 or (status == 201 and path == "/v2/auth-token"):
@@ -129,6 +137,11 @@ class LamodaClient:
                                 }.get(status, "upstream"),
                                 f"Lamoda вернула HTTP {status}.",
                                 status,
+                                retry_after_seconds=ceil(
+                                    retry_delay(response.headers.get("Retry-After"), attempt)
+                                )
+                                if status == 429
+                                else None,
                             )
                         delay = retry_delay(response.headers.get("Retry-After"), attempt)
                 except httpx.HTTPError:
@@ -138,10 +151,17 @@ class LamodaClient:
             finally:
                 self.requests.release()
             if delay >= remaining(deadline):
-                raise LamodaError("timeout", "Повтор запроса Lamoda выходит за бюджет времени.")
+                raise LamodaError(
+                    "timeout",
+                    "Повтор запроса Lamoda выходит за бюджет времени.",
+                    retry_after_seconds=ceil(delay),
+                )
             if progress:
                 progress("Ожидание повторного запроса Lamoda.")
-            sleep(delay)
+            started = monotonic()
+            with telemetry.waiting(delay):
+                sleep(delay)
+            telemetry.waited(monotonic() - started, quota=status == 429)
         raise AssertionError("unreachable")
 
     def authorize(self, credentials, deadline, *, rejected=None, count=None, progress=None):

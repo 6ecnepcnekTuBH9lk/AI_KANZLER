@@ -1,6 +1,8 @@
 import json
+from contextlib import closing
 from dataclasses import replace
 from datetime import date, timedelta
+from functools import partial
 from hashlib import sha256
 from itertools import pairwise
 from threading import Event
@@ -14,7 +16,10 @@ from app.modules.ozon_diagnostics.service import run
 from app.modules.wildberries_diagnostics.storage import ExportStorage
 from app.shared.connection_settings import OzonCredentials
 from app.shared.marketplaces.ozon import client as ozon
-from app.shared.marketplaces.ozon.sources import LABELS, utc_interval
+from app.shared.marketplaces.ozon.checkpoint import AnalyticsCheckpoint
+from app.shared.marketplaces.ozon.realization import POSTING_REQUIRED, download_postings
+from app.shared.marketplaces.ozon.sources import ACTIVE_LABELS as LABELS
+from app.shared.marketplaces.ozon.sources import utc_interval
 from app.shared.marketplaces.wildberries.limits import ExportLimits
 from app.shared.models import OZON_DIAGNOSTIC_MODULE, WB_DIAGNOSTIC_MODULE, Job, Setting
 from fastapi.testclient import TestClient
@@ -203,6 +208,126 @@ def test_analytics_keeps_the_minimum_interval_after_fifty_attempts():
     client.close()
 
 
+def test_analytics_quota_survives_limiter_restart(tmp_path, monkeypatch):
+    clock = [0.0]
+    monkeypatch.setattr(ozon, "time", lambda: clock[0])
+
+    def limiter():
+        result = ozon.Limiter(lambda: clock[0], lambda delay: clock.__setitem__(0, clock[0] + delay))
+        result.configure_persistence(tmp_path)
+        return result
+
+    limiter().acquire("account", "analytics", 1000, lambda: None)
+    limiter().acquire("account", "analytics", 1000, lambda: None)
+    assert clock[0] >= 65
+    limiter().defer("account", "analytics", 300)
+    with pytest.raises(ozon.OzonError) as error:
+        limiter().acquire("account", "analytics", 1000, lambda: None)
+    assert error.value.details["retry_after_seconds"] == 300
+
+
+def test_scheduled_analytics_resumes_only_completed_days_after_restart(tmp_path, settings):
+    options = {
+        "kind": "download",
+        "sources": ["analytics"],
+        "mode": "full",
+        "analytics_daily": True,
+        "trigger": "automatic",
+        "start": "2026-11-01",
+        "end": "2026-11-03",
+    }
+    calls = []
+
+    def responder(fail):
+        def reply(request):
+            params = json.loads(request.content)
+            day = params["date_from"]
+            assert day == params["date_to"]
+            calls.append(day)
+            if day == "2026-11-02" and fail:
+                if params["offset"]:
+                    return httpx.Response(429, json={"message": "daily quota"})
+                return httpx.Response(
+                    200,
+                    json={
+                        "result": {
+                            "data": [
+                                {"dimensions": [{"id": str(sku)}, {"id": day}], "metrics": [1, 10]}
+                                for sku in range(1, 1001)
+                            ]
+                        }
+                    },
+                )
+            return httpx.Response(
+                200,
+                json={"result": {"data": [{"dimensions": [{"id": "31"}, {"id": day}], "metrics": [1, 10]}]}},
+            )
+
+        return reply
+
+    def perform(id, fail):
+        client = limited_client(responder(fail))
+        try:
+            result, *_ = run(
+                client,
+                CREDENTIALS,
+                [],
+                options,
+                tmp_path / "results" / id,
+                lambda *_: None,
+                None,
+                storage=ExportStorage(ExportLimits()),
+            )
+            return result["sources"][0]
+        finally:
+            client.close()
+
+    first = perform("first", True)
+    assert first["completeness"] == "incomplete" and first["processed_windows"] == [
+        {"start": "2026-11-01", "end": "2026-11-01"}
+    ]
+    calls.clear()
+    resumed = perform("second", False)
+    assert calls == ["2026-11-02", "2026-11-03"]
+    assert resumed["reused_days"] == ["2026-11-01"]
+    assert resumed["completeness"] == "complete" and resumed["records"] == 3
+
+    # Two failed attempts share a scope. Only the last removal may discard its saved days.
+    options.update(_account_ref=CREDENTIALS.account_ref, _key_revision=CREDENTIALS.revision)
+    options["end"] = "2026-11-04"
+
+    def failed_attempt(files, opts, directory, progress, sessions):
+        transport = limited_client(responder(True))
+        try:
+            return run(
+                transport, CREDENTIALS, files, opts, directory, progress, sessions,
+                storage=ExportStorage(ExportLimits()),
+            )
+        finally:
+            transport.close()
+
+    def pages():
+        cache = AnalyticsCheckpoint(tmp_path / "ozon_checkpoints", CREDENTIALS, options)
+        with closing(cache.connect()) as db:
+            return db.execute("SELECT count(*) FROM pages WHERE scope=?", (cache.scope,)).fetchone()[0]
+
+    with TestClient(create_app(settings)) as client:
+        ids = []
+        for _ in range(2):
+            identifier = client.app.state.jobs.submit(OZON_DIAGNOSTIC_MODULE, [], options, runner=failed_attempt)
+            job = job_result(client, identifier)
+            assert job["result"]["sources"][0]["completeness"] == "incomplete"
+            ids.append(identifier)
+        assert pages() > 0
+        calls.clear()
+        for index, identifier in enumerate(ids):
+            result = client.request("DELETE", BASE + "/history/selection", json={"ids": [identifier]}).json()
+            assert result["deleted_ids"] == [identifier]
+            assert (pages() > 0) == (index == 0)
+            assert not (tmp_path / "results" / identifier).exists()
+        assert not calls
+
+
 def all_sources_response(request):
     params = json.loads(request.content)
     path = request.url.path
@@ -245,6 +370,12 @@ def all_sources_response(request):
     elif path == ozon.METHODS["accrual_types"]:
         assert params == {}
         body = {"accrual_types": [{"type_id": 10}]}
+    elif path == ozon.METHODS["realization_daily"]:
+        assert params == {"year": 2026, "month": 1, "day": 31}
+        body = {"rows": [{"rowNumber": 1, "item": {"sku": 70918273}, "delivery_commission": {"quantity": 1}}]}
+    elif path == ozon.METHODS["realization_numbers"]:
+        assert params == {"from": "2026-01-31", "to": "2026-01-31"}
+        body = {"reports": []}
     elif path == ozon.METHODS["analytics"]:
         assert params["metrics"] == ["ordered_units", "revenue"] and params["dimension"] == ["sku"]
         body = {"result": {"data": [{"metrics": [1, 540], "dimensions": [{"id": "70918273"}]}]}}
@@ -275,10 +406,14 @@ def test_all_sources_raw_manifest_and_preview(tmp_path, mode):
     )
     client.close()
     assert result["outcome"] == ("trial" if mode == "trial" else "complete")
-    assert all(row["records"] == 1 for row in result["sources"])
+    assert all(row["records"] == 1 for row in result["sources"] if row["source"] != "realization_postings")
     assert result["sources"][0]["saved_responses"] == 3 and result["sources"][0]["pages"] == 1
     for row in result["sources"]:
         raw = (output / (row["source"] + ".json")).read_bytes()
+        if row["source"] == "realization_postings":
+            assert row["status"] == "empty" and json.loads(raw)["reports"] == []
+            assert sha256(raw).hexdigest() == row["files"][0]["sha256"]
+            continue
         assert sha256(raw).hexdigest() == row["sha256"]
         assert len(json.loads(raw)) == row["saved_responses"]
         assert all(secret.encode() not in raw for secret in [CLIENT_ID, KEY])
@@ -286,6 +421,73 @@ def test_all_sources_raw_manifest_and_preview(tmp_path, mode):
     assert str(LARGE_ID).encode() in (output / "products.json").read_bytes()
     assert "PRIVATE" not in (output / "fbo.preview.json").read_text("utf-8")
     assert json.loads(manifest.read_bytes())["account_ref"] == CREDENTIALS.account_ref
+
+
+@pytest.mark.parametrize("valid_file", [True, False])
+def test_closed_posting_report_uses_report_number_and_downloads_without_credentials(
+    tmp_path, monkeypatch, valid_file
+):
+    download = "https://ir.ozone.ru/s3/report.csv"
+    content = (",".join(sorted(POSTING_REQUIRED)) + "\n").encode() if valid_file else b"<html></html>"
+    calls = []
+
+    def seller(request):
+        calls.append((request.url.path, json.loads(request.content)))
+        if request.url.path == ozon.METHODS["realization_numbers"]:
+            return httpx.Response(
+                200, json={"reports": [{"number": "TEST", "from": "2026-01-1", "to": "2026-01-31"}]}
+            )
+        if request.url.path == ozon.METHODS["realization_posting"]:
+            return httpx.Response(200, json={"code": "CODE"})
+        return httpx.Response(
+            200,
+            json={
+                "result": {
+                    "code": "CODE",
+                    "status": "success",
+                    "report_type": "finance_realization_number_posting",
+                    "file": download,
+                }
+            },
+        )
+
+    def file(request):
+        assert str(request.url) == download and "api-key" not in request.headers
+        return httpx.Response(200, content=content)
+
+    monkeypatch.setattr(
+        "app.modules.ozon_diagnostics.service.download_postings",
+        partial(download_postings, transport=httpx.MockTransport(file)),
+    )
+    client = limited_client(seller)
+    output = tmp_path / "reports"
+    result, *_ = run(
+        client,
+        CREDENTIALS,
+        [],
+        {
+            "kind": "download",
+            "mode": "full",
+            "start": "2026-01-01",
+            "end": "2026-01-31",
+            "sources": ["realization_postings"],
+        },
+        output,
+        lambda *_: None,
+        None,
+        storage=ExportStorage(ExportLimits()),
+    )
+    client.close()
+    assert result["outcome"] == ("complete" if valid_file else "failed")
+    assert calls[1:] == [
+        (ozon.METHODS["realization_posting"], {"number": "TEST"}),
+        (ozon.METHODS["report_info"], {"code": "CODE"}),
+    ]
+    if valid_file:
+        assert (output / "realization_postings.001.csv").read_bytes() == content
+    else:
+        assert result["sources"][0]["diagnostic"]["code"] == "report_file"
+        assert not list(output.glob("*.csv")) and not list(output.glob("*.part"))
 
 
 def test_finance_month_including_two_months_and_empty_pages(tmp_path):
@@ -670,7 +872,7 @@ def test_analytics_reports_precise_partial_reason(tmp_path, behavior, terminatio
     assert calls == expected_calls
 
 
-def test_analytics_ignores_legacy_quota_and_keeps_historical_download(settings, monkeypatch):
+def test_retired_analytics_keeps_legacy_quota_and_historical_download(settings, monkeypatch):
     monkeypatch.setattr("app.main.OzonClient", lambda: limited_client(lambda _: analytics_response(0, 1)))
     settings = replace(settings, ozon_client_id=CLIENT_ID, ozon_api_key=KEY)
     app = create_app(settings)
@@ -711,10 +913,9 @@ def test_analytics_ignores_legacy_quota_and_keeps_historical_download(settings, 
                 "end": "2026-11-30",
             },
         )
-        fresh_id = response.json()["id"]
-        assert job_result(http, fresh_id)["result"]["outcome"] == "trial"
+        assert response.status_code == 422
         history = {item["id"]: item for item in http.get(f"{BASE}/history").json()["items"]}
-        assert history[fresh_id]["summary"]["periods"] == [{"start": "2026-11-01", "end": "2026-11-30"}]
+        assert history[legacy_id]["summary"]["sources"] == ["analytics"]
         assert legacy_id in history
         assert http.get(f"{BASE}/jobs/{legacy_id}").json()["result"]["outcome"] == "partial"
         url = f"{BASE}/jobs/{legacy_id}/data"

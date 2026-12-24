@@ -27,16 +27,19 @@ import {
   YAxis,
 } from "recharts";
 import { api, isRunning, type Job } from "../api";
+import { displayMessage } from "../app/displayText";
 import { PageHeader } from "../app/PageHeader";
-import { OpenModuleButton } from "../app/OpenModuleButton";
+import { ModuleNavigationCard } from "../app/ModuleNavigationCard";
 import { Status } from "../app/Status";
-import { agedStockModule, moduleHref, stockKpiRoute } from "../config/modules";
+import { moduleHref, modules, stockKpiRoute } from "../config/modules";
 
 const endpoint = "/api/stock-kpi/delivery-gmroi";
 const title = "GMROI поставок и партий";
 const description =
   "Результаты сезонных поставок и партий NOS по выгрузкам 1С.";
 const route = `#${stockKpiRoute}/delivery_gmroi`;
+const stockKpi = modules.find(({ id }) => id === "delivery_gmroi")!;
+const stockReports = modules.filter(({ route: moduleRoute, childOnly }) => childOnly && moduleRoute.startsWith(`${stockKpiRoute}/`));
 const kindNames = { seasonal: "Сезонные", nos: "NOS" };
 type Kind = keyof typeof kindNames;
 type Filter = Kind | "all";
@@ -188,33 +191,12 @@ function metricColumn<T extends object>(
 export function StockKpiPage() {
   return (
     <>
-      <PageHeader title="KPI запаса" department="Коммерческий отдел" />
+      <PageHeader title={stockKpi.title} department={stockKpi.department} description={stockKpi.description} />
       <div className="module-grid">
-        <Card className="module-card">
-          <h3>{title}</h3>
-          <p>{description}</p>
-          <OpenModuleButton href={route} />
-        </Card>
-        <Card className="module-card">
-          <h3>GMROI коллекций</h3>
-          <p>Анализ эффективности товарного запаса сезонных коллекций.</p>
-          <OpenModuleButton href={`#${stockKpiRoute}/seasonal_gmroi`} />
-        </Card>
-        <Card className="module-card">
-          <h3>Корпоративный GMROI</h3>
-          <p>Динамика эффективности запаса компании за скользящие 12 месяцев.</p>
-          <OpenModuleButton href={`#${stockKpiRoute}/corporate_gmroi`} />
-        </Card>
-        <Card className="module-card">
-          <h3>Общий запас в месяцах (TIM)</h3>
-          <p>Обеспеченность запасом, динамика TIM и выполнение цели по компании и товарным группам.</p>
-          <OpenModuleButton href={`#${stockKpiRoute}/inventory_months`} />
-        </Card>
-        <Card className="module-card">
-          <h3>{agedStockModule.title}</h3>
-          <p>{agedStockModule.description}</p>
-          <OpenModuleButton href={moduleHref(agedStockModule)} />
-        </Card>
+        <ModuleNavigationCard title={title} description={description} href={route} />
+        {stockReports.map((module) => (
+          <ModuleNavigationCard key={module.id} title={module.title} description={module.description} href={moduleHref(module)} />
+        ))}
       </div>
     </>
   );
@@ -474,7 +456,7 @@ function QualityWarnings({
       columns={[
         { title: "Поставка", dataIndex: "number" },
         { title: "Шаг", dataIndex: "step", render: (value) => value ?? "-" },
-        { title: "Предупреждение", dataIndex: "message" },
+        { title: "Предупреждение", dataIndex: "message", render: displayMessage },
       ]}
     />
   ) : (
@@ -533,8 +515,8 @@ function DetailPanel({
       ) : (
         <Space orientation="vertical" className="gmroi-stack">
           <p>
-            {kindNames[detail.kind]} · {detail.supplier} · GMROI{" "}
-            {number(detail.gmroi)} · реализация {percent(detail.sell_through)}
+            {kindNames[detail.kind]} - {detail.supplier} - GMROI{" "}
+            {number(detail.gmroi)} - реализация {percent(detail.sell_through)}
           </p>
           {detail.kind === "nos" && (
             <p>
@@ -646,13 +628,13 @@ function HistoricalRun({ id }: { id: string }) {
           <Card>
             <Space wrap>
               <Status value={job.status} />
-              {job.message}
+              {displayMessage(job.message)}
             </Space>
             {saved && (
               <>
                 <p>
-                  {saved.season.season} · расчет {date(saved.season.calculated)}{" "}
-                  · выгрузка {date(saved.season.exported, true)}
+                  {saved.season.season} - расчет {date(saved.season.calculated)}{" "}
+                  - выгрузка {date(saved.season.exported, true)}
                 </p>
                 <p>
                   Тип - {saved.kind === "all" ? "все" : kindNames[saved.kind]}.
@@ -875,7 +857,7 @@ function LiveDashboard() {
                     choices?.season === season
                       ? choices.items.map((item) => ({
                           value: item.code,
-                          label: `${item.name} · ${item.code}`,
+                          label: `${item.name} - ${item.code}`,
                         }))
                       : []
                   }
@@ -956,7 +938,7 @@ function LiveDashboard() {
               type="warning"
               showIcon
               title={issue.file}
-              description={issue.message}
+              description={displayMessage(issue.message)}
             />
           ))}
         {sourceError || (loaded?.key === key && loaded.error) ? (
@@ -970,7 +952,7 @@ function LiveDashboard() {
             <Spin />
           </div>
         ) : !report ? (
-          <Empty description={source.message} />
+          <Empty description={displayMessage(source.message)} />
         ) : (
           <>
             <SummaryCards summaries={report.summaries} total={report.total} />

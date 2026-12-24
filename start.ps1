@@ -6,7 +6,16 @@ $ErrorActionPreference = 'Stop'
 Set-Location -LiteralPath $PSScriptRoot
 $taskPython = Join-Path $PSScriptRoot '.venv\Scripts\python.exe'
 if (-not (Test-Path -LiteralPath $taskPython)) { throw 'Сначала выполните setup.ps1 с Python 3.12 или новее.' }
-if (-not (Test-Path -LiteralPath 'frontend\dist\index.html')) { throw 'Сначала выполните npm run build в папке frontend.' }
+$ui = Get-Item -LiteralPath 'frontend\dist\index.html' -ErrorAction SilentlyContinue
+$inputs = @('frontend\src', 'frontend\index.html', 'frontend\package.json', 'frontend\package-lock.json', 'frontend\vite.config.ts')
+if (-not $ui -or (Get-ChildItem -LiteralPath $inputs -File -Recurse |
+        Where-Object { $_.LastWriteTimeUtc -gt $ui.LastWriteTimeUtc } | Select-Object -First 1)) {
+    Push-Location -LiteralPath frontend
+    try {
+        & npm.cmd run build
+        if ($LASTEXITCODE -ne 0) { throw 'Не удалось обновить интерфейс KANZLER AI.' }
+    } finally { Pop-Location }
+}
 Write-Host "KANZLER AI: http://127.0.0.1:$Port"
 $launcher = @'
 import runpy

@@ -6,15 +6,17 @@ from typing import Literal
 from app.core.jobs import MASTER_DATA_TITLE
 from app.shared.administration import NO_STORE, same_origin
 from app.shared.api import history_page, job_payload, require_job
+from app.shared.journals import started_at, visible_jobs
 from app.shared.models import MASTER_DATA_MODULE as MODULE
-from app.shared.models import Job
+from app.shared.models import Job, now
+from app.shared.source_paths import MASTER, resolve
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, ConfigDict
 
 from .catalog import MasterData
 from .schema import LABELS
-from .service import CHECK_SECONDS
+from .service import CHECK_SECONDS, MOSCOW, exchange_time
 
 Section = Literal["characteristics", "barcodes", "packages", "properties", "costs", "issues"]
 Severity = Literal["critical", "local", "warning"]
@@ -61,6 +63,14 @@ def status(request: Request):
         key: state.get(key)
         for key in ("last_check_at", "next_check_at", "check_status", "check_message", "source_status")
     }
+    versions = master.store.version_status()
+    if versions["active"] and not safe["check_message"] and safe["check_status"] in {"unchanged", "active"}:
+        formed = exchange_time(versions["active"]["formed_at"])
+        age = (now().astimezone(MOSCOW).date() - formed.date()).days
+        if age > 0:
+            safe["check_message"] = (
+                f"Используется выгрузка 1С от {formed:%d.%m.%Y %H:%M}. Более свежий файл пока не получен."
+            )
     identifier = master.active_job()
     current = None
     if identifier:
@@ -70,10 +80,10 @@ def status(request: Request):
                 current = operation_payload(job, db)
     return {
         **safe,
-        **master.store.version_status(),
+        **versions,
         "automatic": master.settings.master_auto,
         "interval_seconds": CHECK_SECONDS,
-        "source": "Номенклатура / Номенклатура.json",
+        "source": str(resolve(master.connections.sources()["paths"], MASTER) or ""),
         "operation": current,
     }
 
@@ -104,12 +114,13 @@ def history(request: Request, offset: int = Query(0, ge=0), limit: int = Query(2
             version = master.store.version(versions, identifier)
         return {
             **data,
+            "started_at": started_at(job),
             "action": job.options.get("action"),
             "trigger": job.options.get("trigger"),
             "version": version,
         }
 
-    return history_page(request, offset, limit, Job.module == MODULE, serialize=serialize)
+    return history_page(request, offset, limit, visible_jobs("master"), serialize=serialize)
 
 
 @router.get("/history/{identifier}")

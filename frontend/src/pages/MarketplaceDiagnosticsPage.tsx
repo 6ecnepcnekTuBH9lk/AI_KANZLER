@@ -1,26 +1,33 @@
-import { createContext, useContext, useEffect, useRef, useState, type CSSProperties } from "react";
-import { Alert, App, Button, Card, Checkbox, Dropdown, Form, Input, Modal, Radio, Select, Space, Spin, Table, Tag, Tooltip } from "antd";
+import { createContext, useContext, useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { Alert, App, Button, Card, Checkbox, Collapse, Dropdown, Form, Input, Modal, Select, Space, Spin, Switch, Table, Tag, Tooltip, Typography } from "antd";
 import { DeleteOutlined, DownloadOutlined } from "@ant-design/icons";
 import { api, stateNames, type Job } from "../api";
+import { displayMessage } from "../app/displayText";
+import { sourceTitle } from "./marketplaceSourceTitle";
 import { OperationStatusBar } from "../app/OperationStatusBar";
 import { PageHeader } from "../app/PageHeader";
+import { marketplaceApiRoute, marketplaceApiTitle } from "../config/modules";
+import { AutomationFacts, SourceAutomation, useSourceSchedules, type SourceCard } from "./CatalogAutomation";
+import { completedDays, previousMonth, useMoscowDay } from "./marketplaceDates";
 
 export type DiagnosticsDefinition = {
   name: string;
   title: string;
+  description: string;
   route: string;
   endpoint: string;
+  connector: string;
   sourceLabels: Record<string, string>;
+  retiredSources?: ReadonlySet<string>;
   dateSources: ReadonlySet<string>;
   categoryLabels: Record<string, string>;
   statusText: (configured: boolean) => string;
   financePeriod?: boolean;
   showKeyDetails?: boolean;
   showResponseCount?: boolean;
-  sourceRows?: number;
   connectionName?: string;
-  modelDownloads?: Record<string, readonly FulfillmentModel[]>;
-  supplementarySources?: ReadonlySet<string>;
+  modelDownloads?: boolean;
+  sourceCategory?: Record<string, string>;
   scopedDownloads?: {
     supportedModels: Record<string, readonly string[]>;
     dates: readonly { source: Source; field: DateField; label: string; type: "date" | "month" }[];
@@ -54,7 +61,7 @@ const shopAccessLabel = (shop: Shop) => shop.availability
 type Sheet = { filename: string; name: string; preview: boolean };
 type Diagnostic = { code: string; message: string; http_status: number | null };
 function operationText(value: string): string {
-  return value.replaceAll("\u0451", "е").replaceAll("\u0401", "Е");
+  return displayMessage(value);
 }
 function diagnosticText(message: string, status?: number | null): string {
   const suffix = status && !new RegExp(`\\bHTTP\\s+${status}\\b`, "i").test(message) ? ` (HTTP ${status})` : "";
@@ -76,6 +83,7 @@ type SourceResult = {
   campaign_ids?: number[];
   includes_campaign_scope?: boolean;
   archives?: { filename: string; records: number | null; bytes: number; members?: Sheet[] }[];
+  files?: { filename: string }[];
   bytes?: number;
   download: boolean;
   diagnostic?: Diagnostic;
@@ -91,6 +99,7 @@ type Check = {
   roles?: string[];
   expires_at?: string | null;
   key_state?: "active" | "expiring" | "expired" | "unknown";
+  permitted_sources?: string[];
 };
 type Download = {
   kind: "download";
@@ -102,6 +111,7 @@ type Download = {
 type Operation = Omit<Job, "module" | "result"> & { result?: Check | Download; missing_files?: string[] };
 type Configuration = {
   configured: boolean; start: string; end: string; last_connection: Check | null;
+  current_connection?: Check | null;
   client_id_configured?: boolean; api_key_configured?: boolean;
   models?: Record<FulfillmentModel, boolean>;
 } & Partial<Record<DateField, string>>;
@@ -111,10 +121,12 @@ type HistorySummary = {
   snapshot?: boolean; records?: number | null; duration_seconds: number | null;
   shops?: string[];
 };
-type HistoryRow = Omit<Operation, "result"> & { kind?: string; outcome?: Download["outcome"]; summary?: HistorySummary };
+type HistoryRow = Omit<Operation, "result"> & { kind?: string; outcome?: Download["outcome"]; summary?: HistorySummary;
+  trigger?: "manual" | "manual_batch" | "automatic" | "control"; control_cycle?: string; mode?: "trial" | "full" };
 type History = { items: HistoryRow[]; total: number; offset?: number; active?: number };
 type ClearedHistory = {
-  deleted_ids: string[]; failed: number; failed_ids?: string[]; skipped_ids?: string[]; last_connection: Check | null;
+  warning?: string; deleted_ids: string[]; failed: number; failed_ids?: string[]; skipped_ids?: string[]; last_connection: Check | null;
+  current_connection?: Check | null;
 };
 const historyPageSize = 10;
 const selectable = (row: HistoryRow) => row.status === "completed" || row.status === "failed";
@@ -129,7 +141,7 @@ const day = (iso: string) => dateFormat.format(new Date(iso));
 const historyDate = new Intl.DateTimeFormat("ru-RU", { day: "2-digit", month: "2-digit", year: "numeric", timeZone: "UTC" });
 const historyNumber = new Intl.NumberFormat("ru-RU");
 const periodText = ({ start, end }: Period) => [start, ...(start === end ? [] : [end])]
-  .map((value) => historyDate.format(new Date(value))).join(" — ");
+  .map((value) => historyDate.format(new Date(value))).join(" - ");
 
 function selectBody(ids: readonly string[]) {
   return { headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ids }) };
@@ -142,7 +154,7 @@ function HistorySources({ summary }: { summary?: HistorySummary }) {
     return `${summary.categories} ${form === "one" ? "категория" : form === "few" ? "категории" : "категорий"} API`;
   }
   const sources = summary?.sources ?? [];
-  if (!sources.length) return "—";
+  if (!sources.length) return "-";
   const labels = sources.map((source) => sourceLabels[source]);
   const short = sources.slice(0, 2).map((source) => ({
     stocks_wb: "Остатки WB", stocks_seller: "Остатки продавца",
@@ -153,17 +165,17 @@ function HistorySources({ summary }: { summary?: HistorySummary }) {
 }
 
 function HistoryPeriod({ summary }: { summary?: HistorySummary }) {
-  if (!summary) return "—";
+  if (!summary) return "-";
   const periods = summary.periods?.map(periodText) ?? [];
   const description = [periods.join(" / "), summary.snapshot ? periods.length ? "снимок" : "Снимок" : ""]
     .filter(Boolean).join(" + ");
   const selected = summary.selected_period ? periodText(summary.selected_period) : undefined;
   const title = selected && !periods.includes(selected) ? `${description}. Выбранный период: ${selected}.` : description;
-  return description ? <Tooltip title={title} trigger={["hover", "focus", "click"]}><span tabIndex={0} className="wb-history-text">{description}</span></Tooltip> : "—";
+  return description ? <Tooltip title={title} trigger={["hover", "focus", "click"]}><span tabIndex={0} className="wb-history-text">{description}</span></Tooltip> : "-";
 }
 
 function historyDuration(seconds?: number | null) {
-  if (seconds == null) return "—";
+  if (seconds == null) return "-";
   const minutes = Math.floor(seconds / 60);
   if (minutes >= 60) return `${Math.floor(minutes / 60)} ч ${minutes % 60} мин.`;
   return `${minutes ? `${minutes} мин. ` : ""}${seconds % 60} сек.`;
@@ -185,8 +197,14 @@ function HistoryStatus({ row }: { row: HistoryRow }) {
     : <Tag color="success">Полное получение</Tag>;
 }
 
-function Connection({ result, models }: { result: Check | null; models?: Configuration["models"] }) {
-  const { categoryLabels, showKeyDetails, scopedDownloads, modelDownloads } = useDefinition();
+function Connection({ result, models, historical = false }: { result: Check | null; models?: Configuration["models"]; historical?: boolean }) {
+  const definition = useDefinition();
+  const { showKeyDetails, scopedDownloads, modelDownloads } = definition;
+  const categoryLabels = historical && result ? {
+    ...definition.categoryLabels,
+    ...Object.fromEntries(Object.keys(result.categories ?? {}).filter(key => !(key in definition.categoryLabels))
+      .map(key => [key, definition.sourceLabels[key] ?? key])),
+  } : definition.categoryLabels;
   if (modelDownloads) {
     const records: ModelCheck[] = result?.checks ?? fulfillmentModels.map((model) => ({
       model: model.toUpperCase(), configured: Boolean(models?.[model]), auth: "not_checked", data: "not_checked",
@@ -196,27 +214,15 @@ function Connection({ result, models }: { result: Check | null; models?: Configu
       columns={[
         { title: "Модель", dataIndex: "model" },
         { title: "Реквизиты", render: (_, row) => row.configured ? "Настроены" : "Не настроены" },
-        { title: "Seller ID", render: (_, row) => row.seller_id ?? "—" },
+        { title: "Seller ID", render: (_, row) => row.seller_id ?? "-" },
         { title: "Авторизация", render: (_, row) => states[row.auth] },
         { title: "Доступ к данным", render: (_, row) => states[row.data] },
-        { title: "HTTP", render: (_, row) => row.http_status ?? "—" },
-        { title: "Дата проверки", render: (_, row) => row.checked_at ? time(row.checked_at) : "—" },
+        { title: "HTTP", render: (_, row) => row.http_status ?? "-" },
+        { title: "Дата проверки", render: (_, row) => row.checked_at ? time(row.checked_at) : "-" },
       ]} />;
   }
   return (
     <>
-    {showKeyDetails && result?.categories.authorization?.code === "connected" && (
-      <Space wrap>
-        <span>Роли: {result.roles?.length ? result.roles.join(", ") : "нет сведений"}</span>
-        <Tag variant="outlined" color={result.key_state === "expired" ? "error" : result.key_state === "expiring" ? "warning" : undefined}>
-          {result.expires_at
-            ? `${result.key_state === "expired" ? "Срок действия ключа" : "Ключ действует до"} ${time(result.expires_at)}`
-            : "Срок действия ключа неизвестен"}
-          {result.key_state === "expiring" && " · скоро истекает"}
-          {result.key_state === "expired" && " · истек"}
-        </Tag>
-      </Space>
-    )}
     <Table
       size="small"
       pagination={false}
@@ -228,9 +234,29 @@ function Connection({ result, models }: { result: Check | null; models?: Configu
       }))}
       columns={[
         { title: "Категория API", render: (_, row) => categoryLabels[row.category] },
-        { title: "Состояние", render: (_, row) => operationText(row.diagnostic?.message ?? row.diagnostic?.diagnostic?.message ??
-          ({ ok: "Доступ подтвержден", declared: "Заявлен в доступах ключа", forbidden: "Доступ запрещен",
-            failed: "Ошибка проверки" } as Record<string, string>)[row.diagnostic?.status ?? ""] ?? "Не проверено") },
+        { title: "Состояние", render: (_, row) => {
+          const status = operationText(row.diagnostic?.message ?? row.diagnostic?.diagnostic?.message ??
+            ({ ok: "Доступ подтвержден", declared: "Заявлен в доступах ключа", forbidden: "Доступ запрещен",
+              failed: "Ошибка проверки" } as Record<string, string>)[row.diagnostic?.status ?? ""] ?? "Не проверено");
+          const authorization = row.category === (showKeyDetails ? "authorization" : "auth");
+          const keyDetails = result && (result.roles?.length || result.expires_at ||
+            result.key_state === "expiring" || result.key_state === "expired" ||
+            (showKeyDetails && row.diagnostic?.code === "connected"));
+          if (!authorization || !keyDetails) return status;
+          return <div className="marketplace-authorization">
+            <span>{status}</span>
+            <Space wrap size={[8, 4]}>
+              <span>Роли: {result.roles?.length ? result.roles.join(", ") : "нет сведений"}</span>
+              <Tag variant="outlined" color={result.key_state === "expired" ? "error" : result.key_state === "expiring" ? "warning" : undefined}>
+                {result.expires_at
+                  ? `${result.key_state === "expired" ? "Срок действия ключа" : "Ключ действует до"} ${time(result.expires_at)}`
+                  : "Срок действия ключа неизвестен"}
+                {result.key_state === "expiring" && " - скоро истекает"}
+                {result.key_state === "expired" && " - истек"}
+              </Tag>
+            </Space>
+          </div>;
+        } },
         { title: "HTTP", render: (_, row) => row.diagnostic?.http_status ?? "-" },
         { title: "Дата проверки", render: (_, row) => row.diagnostic ? time(row.diagnostic.checked_at) : "-" },
       ]}
@@ -239,8 +265,8 @@ function Connection({ result, models }: { result: Check | null; models?: Configu
       <h3 className="marketplace-shops-heading">Обнаруженные магазины</h3>
       <Table<Shop> size="small" rowKey="campaign_id" pagination={(result?.shops?.length ?? 0) > 10 ? { pageSize: 10 } : false}
         scroll={{ x: 520 }} dataSource={result?.shops ?? []} columns={[
-          { title: "Магазин", dataIndex: "name", render: (name: string) => name || "—" },
-          { title: "Модель реализации", dataIndex: "model", render: (model: string) => model || "—" },
+          { title: "Магазин", dataIndex: "name", render: (name: string) => name || "-" },
+          { title: "Модель реализации", dataIndex: "model", render: (model: string) => model || "-" },
           { title: "Campaign ID", dataIndex: "campaign_id" },
           { title: "Доступ к API", render: (_, shop) => shopAccessLabel(shop) },
           ...((new Set(result?.shops?.map((shop) => shop.business_id)).size > 1)
@@ -304,15 +330,15 @@ function Results({ result, id, compact = false, missingFiles = [] }: {
                   (!row.business_ids?.length || row.includes_campaign_scope) && <div>Campaign ID {row.campaign_ids.join(", ")}</div>}
               </>
             ) },
-            { title: "Период", render: (_, row) => row.period ? `${day(row.period.start)} – ${day(row.period.end)}` : "Снимок" },
-            { title: "Записей", dataIndex: "records", render: (count: number | null) => count ?? "—" },
+            { title: "Период", render: (_, row) => row.period ? `${day(row.period.start)} - ${day(row.period.end)}` : "Снимок" },
+            { title: "Записей", dataIndex: "records", render: (count: number | null) => count ?? "-" },
             { title: "Страниц", dataIndex: "pages", render: (count: number, row) =>
-              scopedDownloads && row.reports_downloaded !== undefined ? "—" : count },
+              scopedDownloads && row.reports_downloaded !== undefined ? "-" : count },
             ...(showResponseCount ? [
               { title: "Ответов", dataIndex: scopedDownloads || rowUsesModel ? "http_responses" : "saved_responses" },
               ...(scopedDownloads ? [{ title: "Отчетов", dataIndex: "reports_downloaded",
-                render: (count: number | undefined) => count ?? "—" }] : []),
-              { title: "Размер", render: (_: unknown, row: SourceResult) => row.bytes == null ? "—" :
+                render: (count: number | undefined) => count ?? "-" }] : []),
+              { title: "Размер", render: (_: unknown, row: SourceResult) => row.bytes == null ? "-" :
                 historyNumber.format(row.bytes) + " Б" },
             ] : []),
             { title: "Получено", render: (_, row) => time(row.received_at) },
@@ -336,6 +362,10 @@ function Results({ result, id, compact = false, missingFiles = [] }: {
               width: 210,
               render: (_, row) => {
                 const archives = row.archives?.filter(({ filename }) => !missingFiles.includes(filename)) ?? [];
+                const postings = row.source === "realization_postings" ? row.files?.flatMap(({ filename }) => {
+                  const index = /^realization_postings\.(\d{3})\.csv$/.exec(filename)?.[1];
+                  return index && !missingFiles.includes(filename) ? [Number(index)] : [];
+                }) ?? [] : [];
                 const sheet = archives.flatMap((archive) => archive.members ?? []).find((member) => member.preview);
                 return (row.download || !!archives.length) && (
                 <Space wrap={Boolean(scopedDownloads)}>
@@ -343,6 +373,8 @@ function Results({ result, id, compact = false, missingFiles = [] }: {
                     <Button size="small" onClick={() => void showPreview(row.source, sheet?.filename)}>Просмотр</Button>}
                   {row.download && !missingFiles.includes(`${row.source}.json`) &&
                     <Button size="small" icon={<DownloadOutlined aria-hidden="true" />} href={`${base}/${row.source}`}>Скачать JSON</Button>}
+                  {postings.map(index => <Button key={index} size="small"
+                    href={`${fileBase}/realization-postings/${index}`}>CSV отчета {index}</Button>)}
                   {archives.length === 1 &&
                     <Button size="small" href={`${fileBase}/archives/${encodeURIComponent(archives[0].filename)}`}>Скачать ZIP</Button>}
                   {archives.length > 1 && <Dropdown trigger={["click"]} menu={{ items: archives.map(({ filename }) => ({
@@ -369,7 +401,7 @@ function Results({ result, id, compact = false, missingFiles = [] }: {
         {preview && previewSheets.length > 0 && <Space wrap className="marketplace-preview-files">
           <Select aria-label="Лист отчета" value={preview.sheet} disabled={loading}
             options={previewSheets.map((sheet) => ({ value: sheet.filename,
-              label: previewSheets.length > 1 ? `${sheet.name} · ${sheet.report}` : sheet.name,
+              label: previewSheets.length > 1 ? `${sheet.name} - ${sheet.report}` : sheet.name,
               disabled: !sheet.preview,
             }))} onChange={(sheet) => void showPreview(preview.source, sheet)} />
           {preview.sheet && <Button href={`${fileBase}/sheets/${encodeURIComponent(preview.sheet)}`}>Скачать лист</Button>}
@@ -406,18 +438,19 @@ function HistoryDetails({ id, updatedAt }: { id: string; updatedAt?: string | nu
     </Space>;
   }
   if (!detail) return <Spin aria-label="Загрузка деталей операции" />;
-  if (detail.result?.kind === "connection") return <Connection result={detail.result} />;
+  if (detail.result?.kind === "connection") return <Connection result={detail.result} historical />;
   if (detail.result?.kind === "download") {
     return <Results result={detail.result} id={id} missingFiles={detail.missing_files} compact />;
   }
-  return <p role="status">{detail.error?.message || detail.message}</p>;
+  return <p role="status">{displayMessage(detail.error?.message || detail.message)}</p>;
 }
 
 function useCurrentOperation(kind: "connection" | "downloads") {
   const { endpoint } = useDefinition();
-  const [request, setRequest] = useState<{ id: string }>();
+  const [request, setRequest] = useState<{ id: string; target?: string }>();
   const [job, setJob] = useState<Operation | null>(null);
   const [lastCheck, setLastCheck] = useState<{ id: string; result: Check }>();
+  const [completed, setCompleted] = useState<Record<string, Operation>>({});
   const [error, setError] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const loading = Boolean(request && !job && !error);
@@ -425,7 +458,7 @@ function useCurrentOperation(kind: "connection" | "downloads") {
 
   useEffect(() => {
     if (!request) return;
-    const { id } = request;
+    const { id, target } = request;
     const controller = new AbortController();
     let timer: number;
     async function poll() {
@@ -439,6 +472,8 @@ function useCurrentOperation(kind: "connection" | "downloads") {
         if (value.result?.kind === "connection") setLastCheck({ id, result: value.result });
         if (value.status === "queued" || value.status === "running") {
           timer = window.setTimeout(() => void poll(), 1200);
+        } else if (target && value.result?.kind === "download") {
+          setCompleted((previous) => ({ ...previous, [target]: value }));
         }
       } catch (exception) {
         if (!controller.signal.aborted) setError(exception instanceof Error ? exception.message : String(exception));
@@ -451,11 +486,11 @@ function useCurrentOperation(kind: "connection" | "downloads") {
     };
   }, [endpoint, request]);
 
-  async function submit(parameters?: object) {
+  async function submit(parameters?: object, url = `${endpoint}/${kind}`, target?: string) {
     setError("");
     setSubmitting(true);
     try {
-      const result = await api<{ id: string }>(`${endpoint}/${kind}`, {
+      const result = await api<{ id: string }>(url, {
         method: "POST",
         ...(parameters && {
           headers: { "Content-Type": "application/json" },
@@ -463,7 +498,7 @@ function useCurrentOperation(kind: "connection" | "downloads") {
         }),
       });
       setJob(null);
-      setRequest(result);
+      setRequest({ ...result, target });
       return true;
     } catch (exception) {
       setError(exception instanceof Error ? exception.message : String(exception));
@@ -475,37 +510,222 @@ function useCurrentOperation(kind: "connection" | "downloads") {
 
   function clearDeleted(deleted: Set<string>) {
     setLastCheck((previous) => previous && deleted.has(previous.id) ? undefined : previous);
+    setCompleted((previous) => Object.fromEntries(Object.entries(previous).filter(([, operation]) => !deleted.has(operation.id))));
     if (!request || !deleted.has(request.id)) return;
     setRequest(undefined);
     setJob(null);
     setError("");
   }
 
-  return { status: { job, error, submitting, loading }, request, busy, lastCheck: lastCheck?.result, submit, clearDeleted };
+  return { status: { job, error, submitting, loading }, request, busy, completed, lastCheck: lastCheck?.result, submit, clearDeleted };
+}
+
+
+type DownloadMode = "trial" | "full";
+type PeriodNotice = { source: Source; period: Period | null; reason: string };
+
+function DownloadHint({ children }: { children: ReactNode }) {
+  return <Typography.Paragraph className="marketplace-download-hint" type="secondary">{children}</Typography.Paragraph>;
+}
+
+function TrialDayNotice({ date }: { date: string }) {
+  return <DownloadHint>В пробном режиме будет получен один день: {day(date)}.</DownloadHint>;
+}
+
+function DownloadModeSelect({ mode, onChange, batch = false }: {
+  mode: DownloadMode; onChange: (mode: DownloadMode) => void; batch?: boolean;
+}) {
+  return <Select className="marketplace-download-mode" aria-label={batch ? "Режим получения всех источников" : "Режим получения"}
+    value={mode} onChange={onChange} options={[
+      { value: "trial", label: "Пробное получение" }, { value: "full", label: "Полное получение" },
+    ]} />;
+}
+
+function PeriodFields({ period, limit, onChange, batch = false }: {
+  period: Period; limit: string; onChange: (period: Period) => void; batch?: boolean;
+}) {
+  const id = useId();
+  return <div className={batch ? "marketplace-batch-period" : "wb-date-pair marketplace-source-period"}>
+    <div className="marketplace-period-field">
+      <label htmlFor={`${id}-start`}>Начало периода{batch ? "" : ":"}</label>
+      <Input id={`${id}-start`} type="date" value={period.start} required max={period.end || limit}
+        onChange={(event) => onChange({ ...period, start: event.target.value })} />
+    </div>
+    <div className="marketplace-period-field">
+      <label htmlFor={`${id}-end`}>Конец периода{batch ? "" : ":"}</label>
+      <Input id={`${id}-end`} type="date" value={period.end} required min={period.start} max={limit}
+        onChange={(event) => onChange({ ...period, end: event.target.value })} />
+    </div>
+  </div>;
+}
+
+function validPeriod({ start, end }: Period, latest: string) {
+  return Boolean(start && end && start <= end && end <= latest);
+}
+
+function ManualSource({ row, today, check, busy, onDownload }: {
+  row: SourceCard;
+  today: string;
+  check?: Check | null;
+  busy: boolean;
+  onDownload: (parameters: object) => void;
+}) {
+  const definition = useDefinition();
+  const { scopedDownloads, connector } = definition;
+  const { source, model, available, reason } = row;
+  const uid = useId();
+  const defaults = completedDays(today);
+  const lastMonth = previousMonth(today);
+  const closedReport = connector === "ozon" && source === "realization_postings";
+  const [mode, setMode] = useState<DownloadMode>("trial");
+  const [selectedPeriod, setPeriod] = useState<Period | null>(null);
+  const period = selectedPeriod ?? (closedReport ? lastMonth : defaults);
+  const [campaignId, setCampaignId] = useState(0);
+  const [financePeriod, setFinancePeriod] = useState("weekly");
+  const extraDate = scopedDownloads?.dates.find((parameter) => parameter.source === source);
+  const [selectedExtra, setExtra] = useState<string | null>(null);
+  const extraLimit = extraDate?.type === "month" ? lastMonth.start.slice(0, 7) : defaults.end;
+  const extra = selectedExtra ?? extraLimit;
+  const usesDates = definition.dateSources.has(source);
+  const usesFinancePeriod = definition.financePeriod && (source === "finance" || source === "settlement");
+  const models = scopedDownloads?.supportedModels[source];
+  const shops = (check?.shops ?? []).filter((shop) => shopAvailable(shop) && (!models || models.includes(shop.model)));
+  const selectedShop = shops.find((shop) => shop.campaign_id === campaignId);
+  const access = check?.categories[definition.sourceCategory?.[source] ?? source];
+  const permission = check?.permitted_sources;
+  const denied = available === false || access?.http_status === 401 || access?.http_status === 403 ||
+    access?.status === "forbidden" || (permission && !permission.includes(source));
+  const trialDay = mode === "trial" && usesDates && !closedReport &&
+    (connector !== "wb" || source === "orders" || source === "sales");
+  const ready = available && !denied && (!scopedDownloads || (shops.length > 0 && (!campaignId || selectedShop))) &&
+    (!extraDate || Boolean(extra && extra <= extraLimit)) && (!usesDates || validPeriod(period, defaults.end));
+
+  return <div className="module-stack marketplace-source-manual">
+    {!available && <Typography.Text type="secondary">{reason}</Typography.Text>}
+    <Form layout="vertical" onFinish={() => {
+      if (!ready || busy) return;
+      onDownload({ sources: [source], mode, ...(usesDates ? period : {}),
+        ...(usesFinancePeriod ? { finance_period: financePeriod } : {}),
+        ...(selectedShop ? { campaign_ids: [selectedShop.campaign_id] } : {}),
+        ...(model ? { models: [model] } : {}), ...(extraDate ? { [extraDate.field]: extra } : {}) });
+    }}>
+      {usesDates && <PeriodFields period={period} limit={defaults.end} onChange={setPeriod} />}
+      {usesFinancePeriod && <Form.Item label="Тип финансового отчета" htmlFor={`${uid}-finance`}>
+        <Select id={`${uid}-finance`} value={financePeriod} onChange={setFinancePeriod} options={[
+          { value: "weekly", label: "Еженедельный" }, { value: "daily", label: "Ежедневный" },
+        ]} />
+      </Form.Item>}
+      {scopedDownloads && <Form.Item label="Магазины" htmlFor={`${uid}-shop`}>
+        <Select id={`${uid}-shop`} value={campaignId} disabled={!shops.length} onChange={setCampaignId} options={[
+          { label: "Все доступные магазины", value: 0 },
+          ...shops.map((shop) => ({ label: `${shop.name || shop.campaign_id} - ${shop.model} - ${shop.campaign_id}`, value: shop.campaign_id })),
+          ...(campaignId && !selectedShop ? [{ label: "Выбранный магазин недоступен", value: campaignId, disabled: true }] : []),
+        ]} />
+      </Form.Item>}
+      {extraDate && <Form.Item label={extraDate.label} htmlFor={`${uid}-extra`}>
+        <Input id={`${uid}-extra`} type={extraDate.type} value={extra}
+          max={extraLimit} onChange={(event) => setExtra(event.target.value)} />
+      </Form.Item>}
+      {trialDay && period.end && <TrialDayNotice date={period.end} />}
+      {closedReport && <DownloadHint>
+        По умолчанию выбран последний закрытый месяц. Ozon возвращает готовые отчеты за выбранные даты.
+        {mode === "trial" && " В пробном режиме будет запрошен один из них."}
+      </DownloadHint>}
+      <div className="marketplace-download-controls">
+        <DownloadModeSelect mode={mode} onChange={setMode} />
+        <Button type="primary" htmlType="submit" disabled={busy || !ready}>Получить данные</Button>
+      </div>
+    </Form>
+  </div>;
+}
+
+function BatchDownload({ today, managementUrl, available, busy, onDownload }: {
+  today: string; managementUrl: string; available: SourceCard[]; busy: boolean;
+  onDownload: (parameters: object) => void;
+}) {
+  const { sourceLabels, connector } = useDefinition();
+  const [mode, setMode] = useState<DownloadMode>("full");
+  const [selectedPeriod, setPeriod] = useState<Period | null>(null);
+  const [preview, setPreview] = useState<{ ref: string; notices?: PeriodNotice[]; error?: string }>();
+  const defaults = completedDays(today);
+  const period = selectedPeriod ?? defaults;
+  const valid = validPeriod(period, defaults.end);
+  const url = valid && available.length
+    ? `${managementUrl}/download/preview?${new URLSearchParams({ mode, ...period })}` : "";
+  const scope = available.map(({ source, model }) => `${source}:${model}`).join(",");
+  const previewRef = `${url}|${scope}`;
+  const currentPreview = preview?.ref === previewRef ? preview : undefined;
+
+  useEffect(() => {
+    if (!url) return;
+    const controller = new AbortController();
+    const timer = window.setTimeout(async () => {
+      try {
+        const { notices } = await api<{ notices: PeriodNotice[] }>(url, { signal: controller.signal });
+        if (!controller.signal.aborted) setPreview({ ref: previewRef, notices });
+      } catch (error) {
+        if (!controller.signal.aborted) setPreview({ ref: previewRef, error: (error as Error).message });
+      }
+    }, 250);
+    return () => { controller.abort(); window.clearTimeout(timer); };
+  }, [url, previewRef]);
+
+  const notices = new Map<string, string[]>();
+  const trialDays = new Set<string>();
+  let monthHint = "";
+  for (const notice of currentPreview?.notices ?? []) {
+    const actual = notice.period;
+    if (mode === "trial" && actual && actual.start === actual.end && notice.reason === "Один день в пробном режиме.") {
+      trialDays.add(actual.end);
+      continue;
+    }
+    if (actual && connector === "ozon" && notice.source === "realization_postings") {
+      monthHint = mode === "trial"
+        ? "Для позаказного отчета Ozon в пробном режиме запрашивается один готовый отчет за последний закрытый календарный месяц."
+        : "Позаказный отчет о реализации будет получен за последний закрытый календарный месяц.";
+      continue;
+    }
+    if (actual && connector === "yandex" && notice.source === "realization") {
+      monthHint = "Отчет по реализации Яндекс Маркета будет получен за последний закрытый календарный месяц.";
+      continue;
+    }
+    const reason = displayMessage(notice.reason);
+    const explanation = notice.period ? `${periodText(notice.period)}. ${reason}` : `Пропуск. ${reason}`;
+    const sources = notices.get(explanation) ?? [];
+    notices.set(explanation, [...sources, sourceLabels[notice.source] ?? notice.source]);
+  }
+
+  return <div className="module-stack">
+    <form className="marketplace-download-controls marketplace-batch-controls" onSubmit={(event) => {
+      event.preventDefault();
+      if (!busy && currentPreview?.notices) onDownload({ mode, ...period });
+    }}>
+      <PeriodFields period={period} limit={defaults.end} onChange={setPeriod} batch />
+      <DownloadModeSelect mode={mode} onChange={setMode} batch />
+      <Button type="primary" htmlType="submit" disabled={busy || !currentPreview?.notices}>Получить все доступные данные</Button>
+    </form>
+    {currentPreview?.error && <Alert type="error" title={currentPreview.error} />}
+    {(trialDays.size > 0 || monthHint || notices.size > 0) && <div className="marketplace-download-hints">
+      {[...trialDays].map((date) => <TrialDayNotice key={date} date={date} />)}
+      {monthHint && <DownloadHint>{monthHint}</DownloadHint>}
+      {[...notices].map(([notice, sources]) => <DownloadHint key={notice}>{sources.join(", ")} - {notice}</DownloadHint>)}
+    </div>}
+  </div>;
 }
 
 function Diagnostics({ jobId, configuration }: { jobId: string | null; configuration: Configuration }) {
   const definition = useDefinition();
-  const { endpoint, dateSources, sourceLabels, name, sourceRows, scopedDownloads, supplementarySources } = definition;
+  const { endpoint, connector, name, scopedDownloads } = definition;
   const { message } = App.useApp();
-  const [sources, setSources] = useState<Source[]>(["products"]);
-  const [mode, setMode] = useState<"trial" | "full">("trial");
-  const [start, setStart] = useState(configuration.start);
-  const [end, setEnd] = useState(configuration.end);
-  const [financePeriod, setFinancePeriod] = useState("weekly");
-  const [campaignId, setCampaignId] = useState(0);
-  const [fulfillment, setFulfillment] = useState<"both" | FulfillmentModel>("both");
-  const configuredModels = fulfillmentModels.filter((model) => configuration.models?.[model]);
-  const selectedModels = configuredModels.filter((model) => fulfillment === "both" || model === fulfillment);
-  const [extraDates, setExtraDates] = useState<Partial<Record<DateField, string>>>({
-    stocks_date: configuration.stocks_date, report_month: configuration.report_month,
-    turnover_date: configuration.turnover_date,
-  });
+  const today = useMoscowDay();
+  const [downloadTarget, setDownloadTarget] = useState("");
   const [history, setHistory] = useState<History>({ items: [], total: 0 });
   const [historyPage, setHistoryPage] = useState<number>();
   const [expanded, setExpanded] = useState<readonly React.Key[]>(jobId ? [jobId] : []);
   const [historyError, setHistoryError] = useState("");
-  const [lastConnection, setLastConnection] = useState(configuration.last_connection);
+  const [lastConnection, setLastConnection] = useState(
+    configuration.current_connection === undefined ? configuration.last_connection : configuration.current_connection,
+  );
   const [historyRevision, setHistoryRevision] = useState(0);
   const [confirmDelete, setConfirmDelete] = useState<"all" | string[]>();
   const [clearing, setClearing] = useState(false);
@@ -515,36 +735,23 @@ function Diagnostics({ jobId, configuration }: { jobId: string | null; configura
   const connection = useCurrentOperation("connection");
   const download = useCurrentOperation("downloads");
   const busy = connection.busy || download.busy;
-  const currentDownload = download.status.job;
+  const currentDownload = download.request?.target === downloadTarget ? download.status.job : null;
+  const batchResult = downloadTarget === "batch" ? currentDownload ?? download.completed.batch : download.completed.batch;
   const checkedConnection = connection.lastCheck ?? lastConnection;
-  const discoveredShops = checkedConnection?.shops ?? [];
-  const shops = discoveredShops.filter(shopAvailable);
-  const selectedShop = shops.find((shop) => shop.campaign_id === campaignId);
-  const selectedShops = campaignId === 0 ? shops : selectedShop ? [selectedShop] : [];
-  const unsupported = (source: Source, scope = selectedShops) => {
-    if (definition.modelDownloads) {
-      const supported = definition.modelDownloads[source] ?? fulfillmentModels;
-      return !selectedModels.some((model) => supported.includes(model));
-    }
-    const models = scopedDownloads?.supportedModels[source];
-    return Boolean(models && !scope.some((shop) => models.includes(shop.model)));
-  };
-  const sourceAccess = (source: Source) => {
-    const models = scopedDownloads?.supportedModels[source];
-    const blockedModels = discoveredShops.filter((shop) =>
-      models?.includes(shop.model) && !shopAvailable(shop) && (!campaignId || campaignId === shop.campaign_id));
-    const reasons = [...new Set(blockedModels.map(shopAccessLabel))];
-    return reasons.length ? `Доступ к API подходящих магазинов закрыт. ${reasons.join(", ")}.` :
-      "Источник недоступен для выбранных моделей магазинов.";
-  };
-  const changeCampaign = (identifier: number) => {
-    const scope = identifier ? shops.filter((shop) => shop.campaign_id === identifier) : shops;
-    setCampaignId(identifier);
-    setSources((previous) => previous.filter((source) => !unsupported(source, scope)));
-  };
-  const appliedSources = sources.filter((source) => !unsupported(source));
-  const activeDates = scopedDownloads?.dates.filter(({ source }) => appliedSources.includes(source)) ?? [];
-  const usesDates = appliedSources.some((source) => dateSources.has(source));
+  const revision = [connection.status.job?.finished_at, download.status.job?.finished_at].join(":");
+  const management = useSourceSchedules(connector, revision);
+  const sources = (management.sources ?? []).filter((row) => !definition.retiredSources?.has(row.source));
+  const available = sources.filter((row) => row.available);
+  const scheduled = available.flatMap((row) => row.schedule ? [row.schedule] : []);
+  const enabled = scheduled.filter((row) => row.enabled).length;
+  const allEnabled = scheduled.length > 0 && enabled === scheduled.length;
+  const mixed = enabled > 0 && !allEnabled;
+  const automaticState = !scheduled.length ? "Нет доступных регламентных заданий" : mixed ? "Часть регламентных заданий включена" :
+    allEnabled ? "Все доступные регламентные задания включены" : "Все доступные регламентные задания выключены";
+  const dailyTime = sources.find((row) => row.schedule)?.schedule?.window ?? "03:30";
+  const next = scheduled.map((row) => row.next_at).filter(Boolean).sort()[0];
+  const last = sources.flatMap((row) => [row.last_received_at, row.schedule?.last_success_at]).filter(Boolean).sort().at(-1);
+  const activeSchedules = sources.map((row) => row.schedule?.operation?.id).filter(Boolean).join(",");
   const pageSelection = history.items.filter(selectable).map((row) => row.id);
   const selectedOnPage = pageSelection.filter((identifier) => selected.includes(identifier)).length;
   const deletingAll = confirmDelete === "all";
@@ -600,22 +807,18 @@ function Diagnostics({ jobId, configuration }: { jobId: string | null; configura
       window.clearTimeout(timer);
     };
   }, [endpoint, historyPage, jobId, historyRevision, connection.request, download.request,
-    connection.status.job?.finished_at, download.status.job?.finished_at]);
+    connection.status.job?.finished_at, download.status.job?.finished_at, activeSchedules]);
 
-  async function submit(kind: "connection" | "downloads") {
+  async function checkConnection() {
     if (busy || clearInFlight.current || !configuration.configured) return;
-    if (kind === "downloads" && (!appliedSources.length || (scopedDownloads && !selectedShops.length))) return;
-    const submitted = kind === "connection"
-      ? await connection.submit()
-      : await download.submit({
-          sources: appliedSources, mode,
-          ...(usesDates ? { start, end } : {}),
-          ...(definition.financePeriod && sources.includes("finance") ? { finance_period: financePeriod } : {}),
-          ...(selectedShop ? { campaign_ids: [selectedShop.campaign_id] } : {}),
-          ...(definition.modelDownloads ? { models: selectedModels } : {}),
-          ...Object.fromEntries(activeDates.map(({ field }) => [field, extraDates[field]])),
-        });
-    if (submitted) setHistoryPage(1);
+    if (await connection.submit()) setHistoryPage(1);
+  }
+
+  async function receive(target: string, options: object) {
+    if (busy || clearInFlight.current || !configuration.configured) return;
+    setDownloadTarget(target);
+    const url = target === "batch" ? `${management.url}/download` : undefined;
+    if (await download.submit(options, url, target)) setHistoryPage(1);
   }
 
   async function deleteHistory() {
@@ -631,7 +834,7 @@ function Diagnostics({ jobId, configuration }: { jobId: string | null; configura
       const dropped = new Set([...deleted, ...(result.skipped_ids ?? [])]);
       connection.clearDeleted(deleted);
       download.clearDeleted(deleted);
-      setLastConnection(result.last_connection);
+      setLastConnection(result.current_connection === undefined ? result.last_connection : result.current_connection);
       setSelected((previous) => previous.filter((id) => !dropped.has(id)));
       setExpanded((previous) => deletingAll ? [] : previous.filter((id) => !deleted.has(String(id))));
       setHistoryPage(deletingAll ? 1 : historyPage ?? Math.floor((history.offset ?? 0) / historyPageSize) + 1);
@@ -649,7 +852,10 @@ function Diagnostics({ jobId, configuration }: { jobId: string | null; configura
         window.history.replaceState(window.history.state, "", window.location.pathname + window.location.search + hash);
         window.dispatchEvent(new HashChangeEvent("hashchange"));
       }
-      if (deletingAll && result.failed) {
+      if (result.warning) {
+        const failed = result.failed ? ` Ошибки удаления файлов: ${result.failed}.` : "";
+        message.warning(`Удалено операций: ${deleted.size}. ${result.warning}${failed}`, 10);
+      } else if (deletingAll && result.failed) {
         message.error(`История очищена частично. Не удалось удалить файлы операций: ${result.failed}. Эти операции остались в истории.`);
       } else if (result.failed || result.skipped_ids?.length) {
         const failed = result.failed ? ` Ошибки удаления файлов: ${result.failed}.` : "";
@@ -670,112 +876,67 @@ function Diagnostics({ jobId, configuration }: { jobId: string | null; configura
 
   return (
     <div className="module-stack">
-      <Card title={`Подключение к ${definition.connectionName ?? name}`}>
+      <Card title="Управление источниками">
         <div className="module-stack">
+          {management.error && <Alert type="error" title={management.error} />}
+          {!management.sources && !management.error && <Spin aria-label="Загрузка источников" />}
+          {management.sources && <AutomationFacts status={automaticState} view={{
+            window: dailyTime, next_at: next, last_success_at: last,
+          }} saveTime={management.saveTime} saving={management.saving} />}
+          <Space wrap>
+            <Switch aria-label="Автоматическое получение всех доступных источников" checked={allEnabled}
+              disabled={!scheduled.length || management.saving} onChange={(value) => void management.toggle(null, value)} />
+            <span>Автоматическое получение доступных источников</span>
+            {mixed && <Button disabled={management.saving} onClick={() => void management.toggle(null, false)}>
+              Выключить доступные регламентные задания
+            </Button>}
+          </Space>
           <Space wrap>
             <Button loading={connection.status.submitting} disabled={!configuration.configured || busy || clearing}
-              onClick={() => void submit("connection")}>Проверить подключение</Button>
+              onClick={() => void checkConnection()}>Проверить подключение</Button>
             <Tag variant="outlined" color={configuration.configured ? "success" : "error"}>
               {definition.statusText(configuration.configured)}
             </Tag>
-            {definition.showKeyDetails && !configuration.configured && (
-              <span className="muted">{[
-                configuration.client_id_configured === false && "Client ID Ozon",
-                configuration.api_key_configured === false && "API-ключ Ozon",
-              ].filter(Boolean).join(", ")}</span>
-            )}
+            {definition.showKeyDetails && !configuration.configured && <span className="muted">{[
+              configuration.client_id_configured === false && "Client ID Ozon",
+              configuration.api_key_configured === false && "API-ключ Ozon",
+            ].filter(Boolean).join(", ")}</span>}
           </Space>
+          <OperationStatusBar {...connection.status} timeZone="Europe/Moscow" formatMessage={operationText} />
           <Connection result={checkedConnection} models={configuration.models} />
+          <BatchDownload today={today} managementUrl={management.url} available={available}
+            busy={!configuration.configured || busy || clearing} onDownload={(options) => void receive("batch", options)} />
+          {(downloadTarget === "batch" || batchResult) && <>
+            <OperationStatusBar {...(downloadTarget === "batch" ? { ...download.status, job: currentDownload } : { job: batchResult })}
+              timeZone="Europe/Moscow" formatMessage={operationText} />
+            {batchResult?.result?.kind === "download" && <Results key={batchResult.id}
+              result={batchResult.result} id={batchResult.id} missingFiles={batchResult.missing_files} />}
+          </>}
         </div>
       </Card>
-      <OperationStatusBar {...connection.status} timeZone="Europe/Moscow" formatMessage={operationText} />
-      <Card title="Получение данных">
-        <Form layout="vertical" onFinish={() => void submit("downloads")}>
-          <Form.Item label={<span className="wb-form-label">Режим</span>}>
-            <Radio.Group value={mode} onChange={(event) => setMode(event.target.value)}>
-              <Radio value="trial">Пробное получение</Radio>
-              <Radio value="full">Полное получение</Radio>
-            </Radio.Group>
-          </Form.Item>
-          {definition.modelDownloads && <Form.Item label="Модель реализации" htmlFor="marketplace-fulfillment">
-            <Select id="marketplace-fulfillment" value={configuredModels.length === 1 ? configuredModels[0] : fulfillment}
-              disabled={!configuredModels.length} onChange={(value: "both" | FulfillmentModel) => {
-                setFulfillment(value);
-                const next = configuredModels.filter((model) => value === "both" || value === model);
-                setSources((previous) => previous.filter((source) => next.some((model) =>
-                  (definition.modelDownloads?.[source] ?? fulfillmentModels).includes(model))));
-              }} options={[
-                { label: "FBO и FBS", value: "both", disabled: configuredModels.length < 2 },
-                ...fulfillmentModels.map((model) => ({ label: model.toUpperCase(), value: model, disabled: !configuredModels.includes(model) })),
-              ]} />
-          </Form.Item>}
-          {scopedDownloads && (
-            <Form.Item className="marketplace-shop-select" label="Магазины" htmlFor="marketplace-campaign">
-              <Select id="marketplace-campaign" value={campaignId}
-                disabled={!shops.length} onChange={changeCampaign} options={[
-                  { label: "Все доступные магазины", value: 0 },
-                  ...shops.map((shop) => ({ label: `${shop.name || shop.campaign_id} · ${shop.model} · ${shop.campaign_id}`, value: shop.campaign_id })),
-                  ...(campaignId && !selectedShop ? [{ label: "Выбранный магазин недоступен", value: campaignId, disabled: true }] : []),
-                ]} />
-              {!shops.length && configuration.configured && <span>{discoveredShops.length
-                ? "Среди обнаруженных магазинов нет доступных по API."
-                : "Сначала проверьте подключение."}</span>}
-            </Form.Item>
-          )}
-          <Form.Item label={<span className="wb-form-label">Источники</span>}>
-            <Checkbox.Group className="wb-source-options" style={{ "--source-rows": sourceRows } as CSSProperties}
-              value={appliedSources.filter((source) => !supplementarySources?.has(source))}
-              onChange={(next) => setSources([...next, ...appliedSources.filter((source) => supplementarySources?.has(source))])}>
-              {Object.entries(sourceLabels).filter(([source]) => !supplementarySources?.has(source)).map(([source, label]) => (
-                <Checkbox key={source} value={source} disabled={unsupported(source)}
-                  title={unsupported(source) ? sourceAccess(source) : undefined}>{label}</Checkbox>
-              ))}
-            </Checkbox.Group>
-          </Form.Item>
-          {supplementarySources && <Form.Item label="Дополнительные источники">
-            <Checkbox.Group value={appliedSources.filter((source) => supplementarySources.has(source))}
-              onChange={(next) => setSources([...appliedSources.filter((source) => !supplementarySources.has(source)), ...next])}>
-              {Object.entries(sourceLabels).filter(([source]) => supplementarySources.has(source)).map(([source, label]) => (
-                <Checkbox key={source} value={source} disabled={unsupported(source)}
-                  title={unsupported(source) ? sourceAccess(source) : undefined}>{label}</Checkbox>
-              ))}
-            </Checkbox.Group>
-          </Form.Item>}
-          <div className="wb-period-actions">
-            <div className="wb-date-pair">
-              <label htmlFor="wb-start">Начало периода:</label>
-              <Input id="wb-start" type="date" value={start} max={end || configuration.end} disabled={!usesDates} onChange={(e) => setStart(e.target.value)} />
-              <label htmlFor="wb-end">Конец периода:</label>
-              <Input id="wb-end" type="date" value={end} min={start} max={configuration.end} disabled={!usesDates} onChange={(e) => setEnd(e.target.value)} />
-            </div>
-            <Button type="primary" htmlType="submit" disabled={
-              !configuration.configured || busy || clearing || !appliedSources.length ||
-              Boolean(scopedDownloads && !selectedShops.length) || activeDates.some(({ field }) => !extraDates[field]) ||
-              (usesDates && (!start || !end || start > end || end > configuration.end))
-            }>Получить данные</Button>
+      {sources.map((row) => {
+        const key = `${row.source}:${row.model}`;
+        const title = sourceTitle(row);
+        const current = downloadTarget === key;
+        const result = current ? currentDownload ?? download.completed[key] : download.completed[key];
+        const active = history.items.find((entry) => (entry.status === "queued" || entry.status === "running") &&
+          entry.trigger === "manual" && entry.summary?.sources?.length === 1 && entry.summary.sources.includes(row.source) &&
+          (!row.model || entry.summary.shops?.includes(row.model.toUpperCase())));
+        return <Collapse className="marketplace-source-card" key={key} items={[{ key, label: title, children: (
+          <div className="module-stack">
+            <SourceAutomation source={row} title={title} dailyTime={dailyTime} saving={management.saving}
+              toggle={(scheduleKey, enabled) => void management.toggle(scheduleKey, enabled)} />
+            <ManualSource row={row} today={today} check={checkedConnection} busy={busy || clearing}
+              onDownload={(options) => void receive(key, options)} />
+            {(current || active || result) && <div className="marketplace-source-result">
+              <OperationStatusBar {...(current ? { ...download.status, job: currentDownload } : { job: active ?? result })}
+                timeZone="Europe/Moscow" formatMessage={operationText} />
+              {result?.result?.kind === "download" && <Results key={result.id}
+                result={result.result} id={result.id} missingFiles={result.missing_files} />}
+            </div>}
           </div>
-          {activeDates.map(({ field, label, type }) => (
-            <Form.Item key={field} className="wb-finance-period" label={label} htmlFor={`marketplace-${field}`}>
-              <Input id={`marketplace-${field}`} type={type}
-                max={type === "month" ? configuration.report_month : configuration.end}
-                value={extraDates[field] ?? ""} onChange={(event) =>
-                  setExtraDates({ ...extraDates, [field]: event.target.value })} />
-            </Form.Item>
-          ))}
-          {definition.financePeriod && sources.includes("finance") && (
-            <Form.Item className="wb-finance-period" label="Тип финансового отчета" htmlFor="wb-finance-period">
-              <Select id="wb-finance-period" value={financePeriod} onChange={setFinancePeriod} options={[
-                { value: "weekly", label: "Еженедельный" }, { value: "daily", label: "Ежедневный" },
-              ]} />
-            </Form.Item>
-          )}
-        </Form>
-      </Card>
-      <OperationStatusBar {...download.status} timeZone="Europe/Moscow" formatMessage={operationText} />
-      {currentDownload?.result?.kind === "download" && (
-        <Results key={currentDownload.id} result={currentDownload.result} id={currentDownload.id}
-          missingFiles={currentDownload.missing_files} />
-      )}
+        ) }]} />;
+      })}
       <Card className="wb-history-card" title="История технических операций" extra={
         <div className="wb-history-actions">
           <Button icon={<DeleteOutlined aria-hidden="true" />} onClick={() => setConfirmDelete(selected)}
@@ -819,18 +980,22 @@ function Diagnostics({ jobId, configuration }: { jobId: string | null; configura
           columns={[
             { title: "Дата", width: 152, render: (_, row) => time(row.created_at) },
             { title: "Операция", width: 175, render: (_, row) =>
-              ({ download: "Получение данных", connection: "Проверка подключения" })[row.kind as "download" | "connection"] ?? row.title },
+              row.trigger === "control" ? "Контрольное получение" :
+              row.trigger === "automatic" ? "Автоматическое получение" :
+                row.trigger === "manual_batch" ? `Массовое получение${row.mode === "trial" ? " - пробное" : row.mode === "full" ? " - полное" : ""}` :
+                row.kind === "connection" ? "Проверка подключения" :
+                row.mode === "trial" ? "Пробное получение" : row.mode === "full" ? "Полное получение" : "Получение данных" },
             { title: "Источники", width: 245, render: (_, row) => <HistorySources summary={row.summary} /> },
             ...(scopedDownloads || definition.modelDownloads ? [{ title: "Область", width: 130, render: (_: unknown, row: HistoryRow) => {
               const names = row.summary?.shops;
-              if (definition.modelDownloads) return names?.join(" и ") || "—";
+              if (definition.modelDownloads) return names?.join(" и ") || "-";
               return names?.length ? <Tooltip title={names.join(", ")} trigger={["hover", "focus", "click"]}>
                 <span tabIndex={0} className="wb-history-text">{names[0]}{names.length > 1 && ` +${names.length - 1}`}</span>
-              </Tooltip> : "—";
+              </Tooltip> : "-";
             } }] : []),
             { title: "Период", width: 240, render: (_, row) => <HistoryPeriod summary={row.summary} /> },
             { title: "Записей", width: 96, align: "right", render: (_, row) =>
-              row.summary?.records == null ? "—" : historyNumber.format(row.summary.records) },
+              row.summary?.records == null ? "-" : historyNumber.format(row.summary.records) },
             { title: "Длительность", width: 113, render: (_, row) => historyDuration(row.summary?.duration_seconds) },
             { title: "Статус", width: 137, render: (_, row) => <HistoryStatus row={row} /> },
             {
@@ -854,7 +1019,7 @@ function Diagnostics({ jobId, configuration }: { jobId: string | null; configura
       </Card>
       <Modal
         open={!!confirmDelete}
-        title={deletingAll ? "Очистить историю технических операций?" : "Удалить выбранные операции?"}
+        title={deletingAll ? "Очистить историю технических операций и удалить связанные результаты?" : `Удалить выбранные операции и их результаты (${confirmDelete?.length ?? 0})?`}
         okText={deletingAll ? "Очистить" : "Удалить"}
         cancelText="Отмена"
         okButtonProps={{ danger: true, disabled: deletingAll && (busy || hasActiveHistory(history)) }}
@@ -867,15 +1032,15 @@ function Diagnostics({ jobId, configuration }: { jobId: string | null; configura
         onCancel={() => { if (!clearInFlight.current) setConfirmDelete(undefined); }}
       >
         {deletingAll
-          ? <p>Все завершенные технические операции {name} и связанные с ними сохраненные результаты будут удалены. Отменить это действие невозможно.</p>
-          : <p>Выбранные операции {name} ({confirmDelete?.length ?? 0}) и связанные с ними сохраненные результаты будут удалены. Отменить это действие невозможно.</p>}
+          ? <p>Все завершенные технические операции {name} и связанные с ними исходные выгрузки и сохраненные результаты будут удалены. Отменить это действие невозможно.</p>
+          : <p>Выбранные операции {name} ({confirmDelete?.length ?? 0}) и связанные с ними исходные выгрузки и сохраненные результаты будут удалены. Отменить это действие невозможно.</p>}
       </Modal>
     </div>
   );
 }
 
 export function MarketplaceDiagnosticsPage({ jobId, definition }: { jobId: string | null; definition: DiagnosticsDefinition }) {
-  const { endpoint, name, title } = definition;
+  const { description, endpoint, name, title } = definition;
   const [configuration, setConfiguration] = useState<Configuration | null>(null);
   const [state, setState] = useState<"loading" | "ready" | "disabled" | "error">("loading");
   useEffect(() => {
@@ -893,11 +1058,13 @@ export function MarketplaceDiagnosticsPage({ jobId, definition }: { jobId: strin
   }, [endpoint]);
   return (
     <DefinitionContext.Provider value={definition}>
-      <PageHeader title={title} department="Администрирование" description={`Получение данных ${name} для последующего анализа продаж.`} />
+      <PageHeader title={title} department="Администрирование"
+        parents={[{ title: marketplaceApiTitle, href: `#${marketplaceApiRoute}` }]}
+        description={description} />
       {state === "loading" && <Spin aria-label={`Загрузка настройки ${name}`} />}
       {state === "disabled" && <Alert type="info" title={`Диагностика ${name} недоступна в этой среде.`} />}
       {state === "error" && <Alert type="error" title={`Не удалось загрузить настройку ${name}.`} />}
-      {state === "ready" && configuration && <Diagnostics jobId={jobId} configuration={configuration} />}
+      {state === "ready" && configuration && <Diagnostics key={endpoint} jobId={jobId} configuration={configuration} />}
     </DefinitionContext.Provider>
   );
 }

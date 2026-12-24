@@ -24,10 +24,10 @@ import {
 import { api, isRunning, type Job } from "../api";
 import { OperationStatusBar } from "../app/OperationStatusBar";
 import { PageHeader } from "../app/PageHeader";
-import { stockKpiRoute } from "../config/modules";
+import { modules, stockKpiRoute } from "../config/modules";
 
 const endpoint = "/api/stock-kpi/seasonal-gmroi";
-const title = "GMROI коллекций";
+const { title, description } = modules.find(({ id }) => id === "seasonal_gmroi")!;
 const formats = ["xlsx", "docx"] as const;
 type Format = (typeof formats)[number];
 type Kind = "A" | "S";
@@ -179,7 +179,7 @@ function Heading() {
     <PageHeader
       title={title}
       department="KPI запаса"
-      description="Анализ эффективности товарного запаса сезонных коллекций."
+      description={description}
       action={
         <Button
           href={`#${stockKpiRoute}`}

@@ -8,7 +8,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse
 
 from .analytics import analyze
-from .importers import load, parse, read_snapshot
+from .importers import FOLDER, load, parse, read_snapshot
 from .metrics import selected_points
 from .models import Period, ReportRequest
 from .operations import MODULE, PREFIX, request_bundle
@@ -18,7 +18,7 @@ router = APIRouter(prefix=PREFIX)
 
 
 def exchange(request):
-    return request.app.state.exchange.snapshot()
+    return request.app.state.connections.source(FOLDER, request.app.state.settings.max_upload_bytes)
 
 
 @router.get("/source")

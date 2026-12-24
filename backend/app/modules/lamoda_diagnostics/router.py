@@ -13,9 +13,12 @@ from app.modules.wildberries_diagnostics.router import (
 from app.shared.administration import same_origin
 from app.shared.connection_settings import LAMODA_FIELDS, LAMODA_MODELS
 from app.shared.export_names import report_day
-from app.shared.marketplaces.lamoda.sources import CHECK_LABELS, DATED, LABELS, MODELS
+from app.shared.marketplaces.lamoda.sources import ACTIVE_LABELS as LABELS
+from app.shared.marketplaces.lamoda.sources import CHECK_LABELS, DATED, MODELS
+from app.shared.marketplaces.lamoda.sources import LABELS as HISTORY_LABELS
 from app.shared.models import LAMODA_DIAGNOSTIC_MODULE as MODULE
 from app.shared.models import Job
+from app.shared.operation_removal import remove_operations
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import select
@@ -63,7 +66,11 @@ def revisions(credentials):
 
 
 def last_connection(request, db):
-    expected = revisions(request.app.state.connections.lamoda_credentials())
+    return connection_result(request.app.state, db)
+
+
+def connection_result(state, db):
+    expected = revisions(state.connections.lamoda_credentials(create=False))
     if not expected:
         return None
     return db.scalar(
@@ -80,8 +87,7 @@ def last_connection(request, db):
     )
 
 
-def submit(request, body=None):
-    state = request.app.state
+def submit(state, body=None, *, origin=None, **admission):
     credentials = state.connections.lamoda_credentials(create=True)
     if body and body.models:
         if set(body.models) - credentials.keys():
@@ -90,6 +96,8 @@ def submit(request, body=None):
     if not credentials:
         raise HTTPException(409, "Заполните реквизиты Lamoda хотя бы для одной модели.")
     options = body.options(credentials) if body else {"kind": "connection"}
+    if origin:
+        options.update(origin)
     options["_revisions"] = revisions(credentials)
     runner = partial(run, state.lamoda, credentials, storage=state.lamoda_storage)
     return {
@@ -100,13 +108,14 @@ def submit(request, body=None):
             deduplicate=True,
             runner=runner,
             max_active=max(1, min(4, state.settings.workers - 1)),
+            **admission,
         )
     }
 
 
 def summarize(operation, db, files, *, root):
     result = history_summary(
-        operation, db, files, root=root, labels=LABELS, dated=DATED, trial_day=DATED, categories=CHECK_LABELS
+        operation, db, files, root=root, labels=HISTORY_LABELS, dated=DATED, trial_day=DATED, categories=CHECK_LABELS
     )
     rows = (operation.result or {}).get("sources", [])
     if any("models" in row for row in rows):
@@ -149,12 +158,14 @@ def status(request: Request):
 
 @router.post("/connection", status_code=202, dependencies=[Depends(enabled)])
 def connection(request: Request):
-    return submit(request)
+    return submit(request.app.state)
 
 
 @router.post("/downloads", status_code=202, dependencies=[Depends(enabled)])
 def download(request: Request, body: DownloadRequest):
-    return submit(request, body)
+    if set(body.sources) - LABELS.keys():
+        raise HTTPException(422, "Выбран неизвестный источник Lamoda.")
+    return submit(request.app.state, body)
 
 
 @router.get("/history", dependencies=[Depends(enabled)])
@@ -169,7 +180,7 @@ def history(
 
 @router.delete("/history", dependencies=[Depends(enabled)])
 def clear_history(request: Request):
-    result = request.app.state.jobs.clear_marketplace_history(MODULE)
+    result = remove_operations(request.app.state, MODULE)
     if result["active"]:
         raise HTTPException(409, "Дождитесь завершения технических операций Lamoda.")
     with request.app.state.sessions() as db:
@@ -184,18 +195,18 @@ def selection(request: Request, selected: HistorySelection):
 
 @router.delete("/history/selection", dependencies=[Depends(enabled)])
 def delete_selection(request: Request, selected: HistorySelection):
-    result = request.app.state.jobs.clear_marketplace_history(MODULE, selected.unique_ids())
+    result = remove_operations(request.app.state, MODULE, selected.unique_ids())
     with request.app.state.sessions() as db:
         return {**result, "last_connection": last_connection(request, db)}
 
 
 @router.get("/jobs/{identifier}", dependencies=[Depends(enabled)])
 def job(request: Request, identifier: str):
-    return marketplace_job(request, identifier, MODULE, LABELS)
+    return marketplace_job(request, identifier, MODULE, HISTORY_LABELS)
 
 
 @router.get("/jobs/{identifier}/data/{source}", dependencies=[Depends(enabled)])
 def source_json(request: Request, identifier: str, source: str, preview: bool = False):
-    if source != "manifest" and source not in LABELS:
+    if source != "manifest" and source not in HISTORY_LABELS:
         raise HTTPException(404)
     return marketplace_file(request, identifier, source, preview, MODULE)

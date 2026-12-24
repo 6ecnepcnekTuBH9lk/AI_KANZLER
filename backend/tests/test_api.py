@@ -115,6 +115,22 @@ def test_clean_database_upload_background_history_and_download(tmp_path, updated
         assert client.get("/api/merchandise/references").json()["version"] == next_revision
         assert client.get("/api/history").json()["items"][0]["id"] == identifier
         assert client.get(f"/api/merchandise/runs/{identifier}/articles/6A-TEST").json()["base"] == 1000
+        folder = data / "results" / identifier
+        uploads = [data / "uploads" / (row["id"] + ".xlsx") for row in job["files"]]
+        assert folder.is_dir() and uploads and all(path.is_file() for path in uploads)
+        # Simulate an interruption after moving the files, before committing the deletion.
+        folder.rename(folder.with_name(".removing-" + identifier))
+        uploads[0].rename(uploads[0].with_name(".removing-" + uploads[0].name))
+    with TestClient(create_app(settings)) as client:
+        assert folder.is_dir() and uploads[0].is_file()
+        assert client.get(f"/api/merchandise/runs/{identifier}/export").content[:2] == b"PK"
+        assert client.request("DELETE", "/api/journals/general", json={"all": True}).json()["deleted"] == 1
+        assert not folder.exists() and not any(path.exists() for path in uploads)
+    with TestClient(create_app(settings)) as client:
+        assert client.get("/api/history").json()["total"] == 0
+        assert client.get(f"/api/merchandise/runs/{identifier}/export").status_code == 404
+        assert client.get(f"/api/merchandise/runs/{identifier}/articles/6A-TEST").status_code == 404
+        assert client.get("/api/merchandise/references").json()["version"] == next_revision
 
 
 def test_history_batches_file_queries_and_missing_export_returns_404(tmp_path):
@@ -216,15 +232,32 @@ def test_clear_history_preserves_running_and_queued_jobs_and_persists_after_rest
         try:
             assert started.wait(5)
             queued = app.state.jobs.submit("merchandise", ["source"], {})
+            journal = "/api/journals/general"
+            for invalid in (
+                {"ids": [running]},
+                {"ids": [queued]},
+                {"ids": ["awaiting_review"]},
+                {"ids": []},
+                {"ids": ["completed"], "all": True},
+                {},
+            ):
+                assert client.request("DELETE", journal, json=invalid).status_code == 422
+            assert (
+                client.request("DELETE", journal, json={"ids": ["completed", "failed"]}).json()["deleted"] == 2
+            )
+            assert client.get("/api/history").json()["total"] == 3
+            assert client.get("/api/jobs/completed").status_code == 404
+            with app.state.sessions() as db:
+                assert db.scalar(select(RunRow)) is None
             response = client.delete("/api/history")
             assert response.status_code == 200
             deletion = response.json()
-            assert deletion["deleted"] == 3 and deletion["active"] == 2
-            assert set(deletion["deleted_ids"]) == {"completed", "failed", "awaiting_review"}
+            assert deletion["deleted"] == 0 and deletion["active"] == 3
+            assert deletion["deleted_ids"] == []
             assert client.get(f"/api/jobs/{running}").json()["status"] == "running"
             assert client.get(f"/api/jobs/{queued}").json()["status"] == "queued"
-            assert client.get("/api/jobs/awaiting_review").status_code == 404
-            assert client.delete("/api/history").json() == {"deleted": 0, "deleted_ids": [], "active": 2}
+            assert client.get("/api/jobs/awaiting_review").status_code == 200
+            assert client.delete("/api/history").json() == {"deleted": 0, "deleted_ids": [], "active": 3}
             with app.state.sessions() as db:
                 assert db.scalars(select(RunRow)).all() == []
                 assert db.scalars(select(WeeklyValue)).all() == []
@@ -233,12 +266,36 @@ def test_clear_history_preserves_running_and_queued_jobs_and_persists_after_rest
 
     with TestClient(create_app(settings)) as client:
         history = client.get("/api/history").json()
-        assert {job["id"] for job in history["items"]} == {running, queued}
-        assert all(job["status"] == "completed" for job in history["items"])
+        assert {job["id"] for job in history["items"]} == {running, queued, "awaiting_review"}
+        assert all(job["status"] == "completed" for job in history["items"] if job["id"] != "awaiting_review")
         assert source.read_bytes() == b"original"
         with client.app.state.sessions() as db:
             assert db.get(Setting, "sentinel").value == {"keep": True}
             assert db.get(FileRecord, "source").path == str(source)
         assert client.delete("/api/history").json()["deleted"] == 2
     with TestClient(create_app(settings)) as client:
-        assert client.get("/api/history").json() == {"items": [], "total": 0}
+        assert [row["id"] for row in client.get("/api/history").json()["items"]] == ["awaiting_review"]
+
+
+def test_merchandise_select_new_external_set_without_losing_uploaded_version(
+    tmp_path, updated_merchandise_files
+):
+    _, _, archive = updated_merchandise_files
+    data = tmp_path / "test-data"
+    settings = Settings(data, f"sqlite:///{tmp_path.as_posix()}/bundle.sqlite")
+    directory = tmp_path / "new-set"
+    directory.mkdir()
+    endpoint = "/api/merchandise/references"
+    with ZipFile(archive) as bundle:
+        for role, suffix in references.EXT.items():
+            (directory / f"Новый {role}{suffix}").write_bytes(bundle.read(references.filename(role)))
+    with TestClient(create_app(settings)) as client:
+        uploaded = client.post(endpoint, files={"file": (archive.name, archive.read_bytes())}).json()
+        url = "/api/settings/connections"
+        assert client.patch(url, json={"paths": {"merchandise": str(directory)}}).is_success
+        new = client.get(endpoint).json()
+        assert new["version"] and new["version"] != uploaded["version"]
+        assert new["files"]["report"]["name"] == "Новый report.xlsx"
+        assert client.get(endpoint).json() == new
+        assert client.patch(url, json={"paths": {"merchandise": ""}}).is_success
+        assert client.get(endpoint).json() == uploaded

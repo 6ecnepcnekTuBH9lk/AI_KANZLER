@@ -1,5 +1,5 @@
 import type { Department, ModuleId } from "./modules";
-import { modules } from "./modules";
+import { marketplaceAnalyticsDescription, marketplaceAnalyticsTitle, modules } from "./modules";
 
 export const projectStatuses = [
   "Работает",
@@ -21,11 +21,12 @@ type Entry = [
   projectType: string,
   priority: ProjectPriority,
   moduleId?: ModuleId,
+  status?: (typeof projectStatuses)[number],
 ];
 
 function group(department: Department, entries: Entry[]) {
   return entries.map(
-    ([id, name, description, projectType, priority, moduleId]) => ({
+    ([id, name, description, projectType, priority, moduleId, status]) => ({
       id,
       department,
       name,
@@ -37,8 +38,7 @@ function group(department: Department, entries: Entry[]) {
       projectType,
       priority,
       moduleId,
-      status:
-        (moduleId ? "Работает" : "Планируется") as (typeof projectStatuses)[number],
+      status: status ?? (moduleId ? "Работает" : "Планируется"),
     }),
   );
 }
@@ -112,10 +112,12 @@ export const projects = [
     ],
     [
       "mup-ros",
-      "MUP/ROS",
-      "Ежедневный анализ продаж, MUP/ROS и рекомендации по изменению скидок",
+      marketplaceAnalyticsTitle,
+      marketplaceAnalyticsDescription,
       "1. Прямой экономический эффект",
       "Очень высокий",
+      "marketplace_analytics",
+      "Частично реализован",
     ],
     [
       "ads",

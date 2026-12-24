@@ -1,4 +1,4 @@
-import { ozonAdministrationRoute } from "../config/modules";
+import { marketplaceApiModules } from "../config/modules";
 import { MarketplaceDiagnosticsPage, type DiagnosticsDefinition } from "./MarketplaceDiagnosticsPage";
 
 const sourceLabels = {
@@ -11,16 +11,19 @@ const sourceLabels = {
   fbs: "Отправления FBS",
   returns: "Возвраты",
   finance: "Финансовые начисления",
+  realization_daily: "Отчет о реализации за день",
+  realization_postings: "Позаказный отчет о реализации",
   analytics: "Аналитика продаж",
 };
 
 const definition: DiagnosticsDefinition = {
+  ...marketplaceApiModules.ozon,
   name: "Ozon",
-  title: "API Ozon",
-  route: ozonAdministrationRoute,
   endpoint: "/api/ozon",
+  connector: "ozon",
   sourceLabels,
-  dateSources: new Set(["fbo", "fbs", "returns", "finance", "analytics"]),
+  retiredSources: new Set(["stocks_ozon", "analytics"]),
+  dateSources: new Set(["fbo", "fbs", "returns", "finance", "realization_daily", "realization_postings"]),
   categoryLabels: {
     authorization: "Общая авторизация",
     products: "Товары",
@@ -30,12 +33,11 @@ const definition: DiagnosticsDefinition = {
     fbs: sourceLabels.fbs,
     returns: sourceLabels.returns,
     finance: "Финансы",
-    analytics: "Аналитика",
   },
   statusText: (configured) => configured ? "Реквизиты настроены" : "Реквизиты не обнаружены",
   showKeyDetails: true,
   showResponseCount: true,
-  sourceRows: 5,
+  sourceCategory: { stocks_seller: "stocks", realization_daily: "finance" },
 };
 
 export default function OzonPage({ jobId }: { jobId: string | null }) {

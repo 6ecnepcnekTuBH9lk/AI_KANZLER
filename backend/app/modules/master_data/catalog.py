@@ -419,3 +419,26 @@ class Catalog:
             item["ambiguous"] = False
             item["candidates"].sort(key=lambda row: (row["period"], row["id"]))
         return lookup
+
+    def iter_item_costs(self, items):
+        for batch in batched(dict.fromkeys(items), 400):
+            marks = ",".join("?" for _ in batch)
+            yield from self.db.execute(
+                "SELECT item,period,quantity,full_cost FROM master_cost_history "
+                f"WHERE valid=1 AND item IN ({marks})",
+                batch,
+            )
+
+    def item_categories(self, items):
+        field = item_presentation("ТоварнаяКатегория")
+        for batch in batched(dict.fromkeys(items), 400):
+            marks = ",".join("?" for _ in batch)
+            yield from self.db.execute(f"SELECT id,{field} FROM master_items WHERE id IN ({marks})", batch)
+
+    def package_ratios(self, packages):
+        for batch in batched(dict.fromkeys(packages), 400):
+            marks = ",".join("?" for _ in batch)
+            yield from self.db.execute(
+                f"SELECT id,numerator,denominator FROM master_packages WHERE ratio_valid=1 AND id IN ({marks})",
+                batch,
+            )

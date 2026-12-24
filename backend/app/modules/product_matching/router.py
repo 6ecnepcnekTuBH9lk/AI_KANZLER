@@ -6,10 +6,13 @@ from uuid import UUID
 
 from app.core.exceptions import BusinessError
 from app.shared.administration import NO_STORE, same_origin
+from app.shared.journals import Selection, hidden
+from app.shared.operation_removal import remove_operations
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, ConfigDict, Field
 
 from .registry import METHODS, STATUS, WARNINGS
+from .run_history import records
 
 Market = Literal["wb", "ozon", "yandex", "lamoda"]
 Model = Literal["FBO", "FBS"]
@@ -47,6 +50,15 @@ def status(request: Request):
         **service(request).status(),
         "labels": {"statuses": STATUS, "warnings": WARNINGS, "methods": METHODS},
     }
+
+
+@router.get("/history")
+def run_history(request: Request, offset: int = Query(0, ge=0), limit: int = Query(25, ge=1, le=100)):
+    with request.app.state.sessions() as db:
+        rows = sorted(
+            records(request, db), key=lambda row: row.get("created_at") or row["finished_at"], reverse=True
+        )
+    return {"items": rows[offset : offset + limit], "total": len(rows)}
 
 
 @router.post("/run", status_code=202)
@@ -103,7 +115,16 @@ def detail(request: Request, identifier: str):
 def history(
     request: Request, identifier: str, offset: int = Query(0, ge=0), limit: int = Query(25, ge=1, le=100)
 ):
-    return {"items": service(request).get_mapping_history(identifier, limit, offset)}
+    with request.app.state.sessions() as db:
+        excluded = set(db.scalars(hidden("decisions")))
+    registry = service(request).registry
+    return {"items": registry.history(identifier, limit, offset, excluded=excluded)}
+
+
+@router.delete("/items/{identifier}/history")
+def remove_decisions(request: Request, identifier: str, body: Selection):
+    service(request)
+    return remove_operations(request.app.state, "decisions", body.selected(), product=identifier)
 
 
 @router.post("/items/{identifier}/decision")

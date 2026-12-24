@@ -336,6 +336,16 @@ def test_exchange_and_historical_bundle(tmp_path, monkeypatch):
         info = client.get(f"{PREFIX}/source").json()
         assert info["schema_version"] == 2 and "base" not in info
         assert info["min_reduction"] == 15
+        retained = client.app.state.connections.source("TIM")
+        custom = exchange / "Новый файл.json"
+        custom.write_bytes(file.read_bytes())
+        assert client.patch("/api/settings/connections", json={"paths": {"TIM": custom.name}}).is_success
+        assert retained.read_json("TIM").name == "TIM.json"
+        assert client.app.state.connections.source("TIM").read_json("TIM").name == custom.name
+        file.write_bytes(b"invalid")
+        assert client.get(f"{PREFIX}/source").json() == info
+        file.write_bytes(custom.read_bytes())
+        assert client.patch("/api/settings/connections", json={"paths": {"TIM": "TIM/TIM.json"}}).is_success
         period = {"first": str(BASE), "last": str(LAST)}
         dates = period | {"base": str(BASE)}
         assert client.post(f"{PREFIX}/analysis", json=dates).status_code == 200

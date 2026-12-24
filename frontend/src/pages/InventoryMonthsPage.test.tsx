@@ -288,7 +288,7 @@ it("показывает полный период и независимую б�
     });
     expect(label.querySelector(".tim-legend-key")).toHaveTextContent("-");
   }
-  expect(screen.queryByText(/· Целевой диапазон:/)).toBeNull();
+  expect(screen.queryByText(/- Целевой диапазон:/)).toBeNull();
   fireEvent.click(legend.getByRole("checkbox", { name: total }));
   expect(screen.queryByTestId("target-band")).toBeNull();
   expect(screen.queryByTestId("line-" + total)).toBeNull();

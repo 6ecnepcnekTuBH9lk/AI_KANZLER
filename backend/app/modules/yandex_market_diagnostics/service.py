@@ -4,7 +4,9 @@ from datetime import date
 from hashlib import sha256
 from time import monotonic
 
+from app.core import telemetry
 from app.modules.wildberries_diagnostics.storage import storage_error
+from app.shared.marketplaces.control import control_budget
 from app.shared.marketplaces.wildberries.client import WildberriesError
 from app.shared.marketplaces.yandex_market.archive import extract_verified, inspect_zip
 from app.shared.marketplaces.yandex_market.client import MarketError, wait
@@ -106,6 +108,7 @@ def write_pages(client, key, source, shops, options, folder, budget, row, deadli
                     else:
                         row["records"] += len(page)
                     row["pages"] += 1
+                    telemetry.counters(records=row["records"], pages=row["pages"])
                     if context not in row["scopes"]:
                         row["scopes"].append(context)
                     for item in safe_preview(page):
@@ -284,6 +287,8 @@ def collect_reports(client, key, source, shops, options, folder, budget, row, de
             counts = [sheet["records"] for sheet in artifact["sheets"]]
             artifact["records"] = sum(counts) if all(count is not None for count in counts) else None
             report.update(state="saved", **artifact)
+            saved_counts = [item["records"] for item in row["reports"] if item["state"] == "saved"]
+            telemetry.counters(records=sum(saved_counts) if all(count is not None for count in saved_counts) else None)
             downloaded += 1
             checkpoint()
         except (MarketError, WildberriesError, OSError) as error:
@@ -321,7 +326,9 @@ def collect_reports(client, key, source, shops, options, folder, budget, row, de
             dict.fromkeys(
                 campaign
                 for scope in unprocessed
-                for campaign in ([scope["campaignId"]] if "campaignId" in scope else scope["campaignIds"])
+                for campaign in (
+                    [scope["campaignId"]] if "campaignId" in scope else scope.get("campaignIds", ())
+                )
             )
         )
     row["ended"] = not any(report["state"] == "failed" for report in row["reports"])
@@ -436,7 +443,7 @@ def run(client, key, _files, options, directory, progress, _sessions, *, storage
                 if source in REPORTS:
                     requests = sum(1 for _ in report_requests(source, candidates, options))
                     seconds += REPORTS[source][1] * (requests + GENERATION_RETRIES)
-                deadline = monotonic() + seconds
+                deadline = monotonic() + control_budget(options, seconds)
                 if not candidates:
                     raise MarketError(
                         "not_applicable", "Источник не применяется к выбранным моделям магазинов."
@@ -506,6 +513,9 @@ def run(client, key, _files, options, directory, progress, _sessions, *, storage
                 "complete": "Получение данных Яндекс Маркета завершено.",
             }[outcome],
         )
+        from app.core.telemetry import attach
+
+        attach(result, options)
         try:
             checkpoint()
         except OSError as error:

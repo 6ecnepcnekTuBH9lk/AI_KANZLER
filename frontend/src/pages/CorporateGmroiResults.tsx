@@ -128,7 +128,7 @@ function Summary({ data, last }: { data: Analysis; last: Point }) {
                 }
               >
                 {gmroi(company.gmroi, target)}
-                {gap.achieved !== null && " · " + goalText(gap.achieved)}
+                {gap.achieved !== null && " - " + goalText(gap.achieved)}
               </strong>
             ),
           },
@@ -321,7 +321,7 @@ function Model({ point, target }: { point: Point; target: number }) {
       )}
       <div className="corporate-model-controls">
         <div>
-          <label>Изменение валовой прибыли, % · {signed(profitChange)}</label>
+          <label>Изменение валовой прибыли, % - {signed(profitChange)}</label>
           <Slider
             ariaLabelForHandle="Изменение валовой прибыли, %"
             min={-10}
@@ -333,7 +333,7 @@ function Model({ point, target }: { point: Point; target: number }) {
           />
         </div>
         <div>
-          <label>Снижение среднего запаса, % · {number(reduce)}</label>
+          <label>Снижение среднего запаса, % - {number(reduce)}</label>
           <Slider
             ariaLabelForHandle="Снижение среднего запаса, %"
             min={0}

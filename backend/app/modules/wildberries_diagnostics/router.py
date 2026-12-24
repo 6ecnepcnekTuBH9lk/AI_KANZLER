@@ -11,6 +11,7 @@ from app.shared.export_names import report_day
 from app.shared.marketplaces.wildberries.client import HOSTS
 from app.shared.marketplaces.wildberries.sources import DATED, LABELS, STATISTICS, statistics_history_floor
 from app.shared.models import WB_DIAGNOSTIC_MODULE, Job
+from app.shared.operation_removal import remove_operations
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, ConfigDict, Field
@@ -19,13 +20,29 @@ from sqlalchemy import func, or_, select
 PREFIX = "/api/wildberries"
 router = APIRouter(prefix=PREFIX)
 Source = Literal[
-    "products", "prices", "orders", "sales", "stocks_wb", "stocks_seller", "finance", "sales_funnel"
+    "products",
+    "prices",
+    "orders",
+    "sales",
+    "stocks_wb",
+    "stocks_seller",
+    "finance",
+    "settlement",
+    "sales_funnel",
 ]
+
+
+def history_floor(source, today):
+    if source in STATISTICS:
+        return statistics_history_floor(today)
+    if source == "sales_funnel":
+        return today - timedelta(days=365)
+    return date(2024, 1, 29)
 
 
 class DownloadRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    sources: list[Source] = Field(min_length=1, max_length=8)
+    sources: list[Source] = Field(min_length=1, max_length=len(LABELS))
     mode: Literal["trial", "full"] = "trial"
     start: date | None = None
     end: date | None = None
@@ -41,22 +58,15 @@ class DownloadRequest(BaseModel):
         end = self.end or today - timedelta(days=1)
         if start > end or end >= today:
             raise HTTPException(422, "Выберите завершенные календарные дни по Москве.")
-        floors = {
-            "orders": statistics_history_floor(today),
-            "sales": statistics_history_floor(today),
-            "sales_funnel": today - timedelta(days=365),
-            "finance": date(2024, 1, 29),
-        }
-        for source in sources:
-            if source not in dated:
-                continue
+        for source in (source for source in sources if source in dated):
+            floor = history_floor(source, today)
             from_day = end if source in STATISTICS and self.mode == "trial" else start
-            if from_day < floors[source]:
-                raise HTTPException(422, f"{LABELS[source]}: минимальная дата {floors[source]}.")
+            if from_day < floor:
+                raise HTTPException(422, f"{LABELS[source]}: минимальная дата {floor}.")
         if (end - start).days >= 365:
             raise HTTPException(422, "Выберите период не длиннее 365 календарных дней.")
         result.update(start=start.isoformat(), end=end.isoformat())
-        if "finance" in dated:
+        if dated & {"finance", "settlement"}:
             result["finance_period"] = self.finance_period
         return result
 
@@ -76,18 +86,21 @@ def availability(request: Request):
     return {"enabled": request.app.state.settings.wb_diagnostics}
 
 
-def last_connection(db):
-    return db.scalar(
-        select(Job.result)
-        .where(
-            Job.module == WB_DIAGNOSTIC_MODULE,
-            Job.options["kind"].as_string() == "connection",
-            Job.status.in_(("completed", "failed")),
-            Job.result.is_not(None),
-        )
-        .order_by(Job.created_at.desc(), Job.id.desc())
-        .limit(1)
+def last_connection(db, *, current=False, revision=None):
+    query = select(Job.result).where(
+        Job.module == WB_DIAGNOSTIC_MODULE,
+        Job.options["kind"].as_string() == "connection",
+        Job.status.in_(("completed", "failed")),
+        Job.result.is_not(None),
     )
+    if current:
+        query = query.where(Job.options["_wb_revision"].as_string() == revision)
+    return db.scalar(query.order_by(Job.created_at.desc(), Job.id.desc()).limit(1))
+
+
+def current_connection(request, db):
+    revision = request.app.state.connections.wb_job_options({}).get("_wb_revision")
+    return last_connection(db, current=True, revision=revision)
 
 
 @router.get("/status", dependencies=[Depends(diagnostics_enabled)])
@@ -97,6 +110,7 @@ def status(request: Request):
         return {
             "configured": bool(request.app.state.connections.wb_token()),
             "last_connection": last_connection(db),
+            "current_connection": current_connection(request, db),
             "start": today - timedelta(days=7),
             "end": today - timedelta(days=1),
         }
@@ -115,11 +129,18 @@ def connection(request: Request):
 
 @router.post("/downloads", status_code=202, dependencies=[Depends(configured)])
 def download(request: Request, parameters: DownloadRequest):
-    identifier = request.app.state.jobs.submit(
+    return submit_download(request.app.state, parameters.options(report_day()))
+
+
+def submit_download(state, options, **admission):
+    if not state.connections.wb_token():
+        raise HTTPException(409, "API-токен Wildberries не настроен.")
+    identifier = state.jobs.submit(
         WB_DIAGNOSTIC_MODULE,
         [],
-        request.app.state.connections.wb_job_options(parameters.options(report_day())),
+        state.connections.wb_job_options(options),
         deduplicate=True,
+        **admission,
     )
     return {"id": identifier}
 
@@ -160,6 +181,10 @@ def history_summary(
     options = {**(result.get("parameters") or {}), **operation.options}
     kind = options.get("kind") or result.get("kind")
     data["kind"] = kind
+    data["trigger"] = options.get("trigger", "manual")
+    if options.get("control_cycle"):
+        data["control_cycle"] = options["control_cycle"]
+    data["mode"] = options.get("mode")
     data["outcome"] = result.get("outcome")
     finished = operation.finished_at
     duration = int((finished - operation.created_at).total_seconds()) if finished else None
@@ -178,9 +203,14 @@ def history_summary(
         selected_period = history_period(options)
         periods = []
         for source in sources:
-            if source not in dated:
-                continue
-            applied = history_period(rows.get(source, {}).get("period")) or selected_period
+            applied = history_period(rows.get(source, {}).get("period"))
+            if not applied and source in dated:
+                applied = (
+                    history_period(options.get("posting_period"))
+                    if source == "realization_postings"
+                    else None
+                )
+                applied = applied or selected_period
             if applied and options.get("mode") == "trial" and source in trial_day:
                 applied = {"start": applied["end"], "end": applied["end"]}
             if applied and applied not in periods:
@@ -233,11 +263,15 @@ def marketplace_history(request, offset, limit, anchor, module, summarize):
 
 @router.delete("/history", dependencies=[Depends(diagnostics_enabled)])
 def clear_history(request: Request):
-    result = request.app.state.jobs.clear_wildberries_history()
+    result = remove_operations(request.app.state, WB_DIAGNOSTIC_MODULE)
     if result["active"]:
         raise HTTPException(409, "Дождитесь завершения всех технических операций Wildberries.")
     with request.app.state.sessions() as db:
-        return {**result, "last_connection": last_connection(db)}
+        return {
+            **result,
+            "last_connection": last_connection(db),
+            "current_connection": current_connection(request, db),
+        }
 
 
 class HistorySelection(BaseModel):
@@ -256,9 +290,13 @@ def history_selection(request: Request, selection: HistorySelection):
 
 @router.delete("/history/selection", dependencies=[Depends(diagnostics_enabled)])
 def delete_selection(request: Request, selection: HistorySelection):
-    result = request.app.state.jobs.clear_wildberries_history(selection.unique_ids())
+    result = remove_operations(request.app.state, WB_DIAGNOSTIC_MODULE, selection.unique_ids())
     with request.app.state.sessions() as db:
-        return {**result, "last_connection": last_connection(db)}
+        return {
+            **result,
+            "last_connection": last_connection(db),
+            "current_connection": current_connection(request, db),
+        }
 
 
 @router.get("/jobs/{identifier}", dependencies=[Depends(diagnostics_enabled)])
@@ -270,7 +308,7 @@ def marketplace_job(request, identifier, module, labels):
     with request.app.state.sessions() as db:
         operation = require_job(db, identifier, module)
         data = job_payload(operation, db)
-        if operation.result and operation.result["kind"] == "download":
+        if operation.result and operation.result.get("kind") == "download":
             if not operation.output_path:
                 data["result"] = {**data["result"], "manifest_available": False}
             filenames = {"manifest.json": "manifest.json"} if operation.output_path else {}
@@ -279,6 +317,10 @@ def marketplace_job(request, identifier, module, labels):
                     source = row["source"]
                     filenames[f"{source}.json"] = f"{source}.tmp" if row.get("staged") else f"{source}.json"
                     filenames[f"{source}.preview.json"] = f"{source}.preview.json"
+                for artifact in row.get("files", ()):
+                    filename = artifact.get("filename")
+                    if filename and Path(filename).name == filename:
+                        filenames[filename] = filename
             directory = request.app.state.settings.data_dir / "results" / operation.id
             data["missing_files"] = [
                 name for name, stored in filenames.items() if not (directory / stored).is_file()
@@ -296,7 +338,7 @@ def source_json(
 def marketplace_file(request, identifier, source, preview, module):
     with request.app.state.sessions() as db:
         operation = require_job(db, identifier, module)
-        if not operation.result or operation.result["kind"] != "download":
+        if not operation.result or operation.result.get("kind") != "download":
             raise HTTPException(404)
         if source == "manifest":
             if preview or not operation.output_path:
@@ -315,3 +357,6 @@ def marketplace_file(request, identifier, source, preview, module):
         return FileResponse(
             path, media_type="application/json", filename=None if preview else filename, headers=NO_STORE
         )
+
+
+from pathlib import Path

@@ -4,13 +4,12 @@ from dataclasses import dataclass
 from datetime import timedelta
 from decimal import Decimal, DecimalException
 
+from app.shared.exchange import DELIVERY as MODULE_FOLDER
 from app.shared.exchange import Exchange, ExchangeError, Snapshot
 from app.shared.strict_json import finite_json, object_fields
 from pydantic import ValidationError
 
 from .models import Export, Point
-
-MODULE_FOLDER = "GMROI_Поставки_Партии"
 
 
 @dataclass(frozen=True)

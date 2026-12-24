@@ -25,6 +25,7 @@ LABELS = {
     "fbs_transport": "Транспортные заявки FBS",
     "fbs_pickups": "Заявки на вывоз FBS",
 }
+ACTIVE_LABELS = {source: label for source, label in LABELS.items() if source != "promos"}
 MODELS = {
     "dictionaries": (),
     "stocks_market": ("fbo",),
@@ -48,7 +49,7 @@ DATED = {
     "fbs_pickups",
 }
 CHECK_LABELS = {
-    f"{model}_{kind}": f"{model.upper()} · {label}"
+    f"{model}_{kind}": f"{model.upper()} - {label}"
     for model in ("fbo", "fbs")
     for kind, label in (("auth", "Авторизация"), ("data", "Доступ к данным"))
 }

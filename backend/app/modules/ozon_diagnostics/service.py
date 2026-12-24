@@ -1,9 +1,12 @@
 import json
 import re
+import sqlite3
 from collections import Counter
 from datetime import date, datetime, timedelta
 from hashlib import sha256
 
+import httpx
+from app.core import telemetry
 from app.modules.wildberries_diagnostics.service import (
     discard,
     preview_record,
@@ -12,8 +15,12 @@ from app.modules.wildberries_diagnostics.service import (
     write_page,
 )
 from app.modules.wildberries_diagnostics.storage import storage_error
+from app.shared.marketplaces.control import control_budget
+from app.shared.marketplaces.ozon.checkpoint import AnalyticsCheckpoint
 from app.shared.marketplaces.ozon.client import METHODS, OzonError, deadline_error
+from app.shared.marketplaces.ozon.realization import download_postings, postings_report, report_numbers
 from app.shared.marketplaces.ozon.sources import (
+    ACTIVE_LABELS,
     ANALYTICS_DIMENSIONS,
     DATED,
     LABELS,
@@ -39,9 +46,9 @@ CHECK_LABELS = {
     "fbs": LABELS["fbs"],
     "returns": LABELS["returns"],
     "finance": "Финансы",
-    "analytics": "Аналитика",
 }
-DISPLAY_METHODS = {**METHOD_GROUPS, "stocks": ("stocks", "stocks_ozon", "stocks_seller")}
+DISPLAY_METHODS = {key: methods for key, methods in METHOD_GROUPS.items() if key != "analytics"}
+DISPLAY_METHODS["stocks"] = ("stocks", "stocks_seller")
 SAFE_ROLE = re.compile(r"[\w .&+/-]{1,80}")
 PREVIEW_FIELDS = {
     "product_id",
@@ -124,6 +131,12 @@ def connection(client, credentials, progress):
         result["roles"] = sorted(names)
         categories["authorization"] = mark("connected", "Реквизиты подтверждены.", 200)
         if access_known:
+            result["permitted_sources"] = [
+                source
+                for source in ACTIVE_LABELS
+                if set([METHODS[source]] if source == "realization_daily" else method_paths(source))
+                <= granted
+            ]
             for key, methods in DISPLAY_METHODS.items():
                 paths = {METHODS[method] for method in methods}
                 found = granted & paths
@@ -160,7 +173,9 @@ def period_for(source, options):
     if source not in DATED:
         return None
     return {
-        "start": options["end"] if options["mode"] == "trial" and source != "analytics" else options["start"],
+        "start": options["end"]
+        if options["mode"] == "trial" and source not in {"analytics", "realization_postings"}
+        else options["start"],
         "end": options["end"],
     }
 
@@ -171,7 +186,7 @@ def budget_seconds(source, period, limits, seller_seconds, analytics_seconds):
     if period is None:
         return 18 * 60
     days = (date.fromisoformat(period["end"]) - date.fromisoformat(period["start"])).days + 1
-    if source == "finance":
+    if source in {"finance", "realization_daily"}:
         return min(limits.finance_seconds, 180 + days * 90)
     if source == "analytics":
         return analytics_seconds
@@ -187,6 +202,9 @@ def window_for(params):
         return (dates["time_from"], dates["time_to"])
     if "date" in params:
         return (params["date"], params["date"])
+    if {"year", "month", "day"} <= params.keys():
+        day = date(params["year"], params["month"], params["day"]).isoformat()
+        return day, day
     if "date_from" in params:
         return (params["date_from"], params["date_to"])
     return None
@@ -213,6 +231,7 @@ def collect(client, credentials, source, options, folder, budget, update, source
         "records_by_method": records_by_method,
         "http_attempts": attempts,
         "http_statuses": statuses,
+        "quota_wait_seconds": 0.0,
         "page_reductions": resize_counts,
         "status": "failed",
         "completeness": "incomplete",
@@ -229,15 +248,28 @@ def collect(client, credentials, source, options, folder, budget, update, source
         summary["metrics"] = {
             "requested": list(METRICS),
             "units": METRICS,
-            "dimensions": list(ANALYTICS_DIMENSIONS),
+            "dimensions": [*ANALYTICS_DIMENSIONS, "day"]
+            if options.get("analytics_daily")
+            else list(ANALYTICS_DIMENSIONS),
             "confirmed": [],
             "not_requested": UNREQUESTED_METRICS,
         }
     source_budget = budget_seconds(source, period, budget.storage.limits, *source_seconds)
     summary["budget_seconds"] = source_budget
-    deadline = client.limiter.clock() + source_budget
+    deadline = client.limiter.clock() + control_budget(options, source_budget)
     terminal_windows = set()
     last_request = {}
+    checkpoint = None
+    if (
+        source == "analytics"
+        and options.get("trigger") in {"automatic", "control"}
+        and options.get("analytics_daily")
+        and not trial
+    ):
+        try:
+            checkpoint = AnalyticsCheckpoint(folder.parent.parent / "ozon_checkpoints", credentials, options)
+        except (OSError, sqlite3.Error):
+            summary["checkpoint_unavailable"] = True
     if source in {"stocks_ozon", "stocks_seller"}:
         summary["completed_batches"] = 0
 
@@ -253,6 +285,15 @@ def collect(client, credentials, source, options, folder, budget, update, source
             last_request["identifier_count"] = len(identifiers)
         if window := window_for(params):
             last_request["window"] = {"start": window[0], "end": window[1]}
+        if checkpoint:
+            try:
+                cached = checkpoint.load(params)
+            except sqlite3.Error as error:
+                raise OzonError(
+                    "file_write", "Не удалось прочитать контрольную точку аналитики Ozon."
+                ) from error
+            if cached is not None:
+                return cached
         return client.read(
             credentials,
             method,
@@ -261,6 +302,9 @@ def collect(client, credentials, source, options, folder, budget, update, source
             lambda: update(summary, True),
             lambda key: attempts.update([METHODS[key]]),
             on_status=lambda status: statuses.update([f"{path} HTTP {status}"]),
+            on_quota_wait=lambda seconds: summary.__setitem__(
+                "quota_wait_seconds", summary["quota_wait_seconds"] + seconds
+            ),
         )
 
     def resize(method, original, reduced):
@@ -292,16 +336,22 @@ def collect(client, credentials, source, options, folder, budget, update, source
                         for row in page.records:
                             signature.update(repr(row).encode())
                             signature.update(b"\n")
-                        fingerprint = (method, signature.digest())
+                        # Separate daily documents may legitimately have identical rows.
+                        fingerprint = (
+                            method,
+                            window_for(page.params) if source in {"realization_daily", "analytics"} else None,
+                            signature.digest(),
+                        )
                         if fingerprint in fingerprints:
                             raise incomplete("Ozon повторно вернул уже сохраненную страницу данных.")
                         fingerprints.add(fingerprint)
+                    received = page.response.received_at or now().isoformat()
                     header = json.dumps(
                         {
                             "method": method,
                             "parameters": page.params,
                             "http_status": page.response.status,
-                            "received_at": now().isoformat(),
+                            "received_at": received,
                             "records": len(page.records),
                             "primary": page.primary,
                             "terminal": page.terminal,
@@ -310,6 +360,14 @@ def collect(client, credentials, source, options, folder, budget, update, source
                     ).encode()[:-1]
                     prefix = (b",\n" if summary["saved_responses"] else b"\n") + header + b', "response": '
                     parts = (prefix, page.response.raw, b"}")
+                    if checkpoint and not page.response.received_at:
+                        try:
+                            with budget.add_page(folder, stream.tell(), len(page.response.raw)):
+                                checkpoint.save(page, received)
+                        except sqlite3.Error as error:
+                            raise OzonError(
+                                "file_write", "Не удалось сохранить контрольную точку аналитики Ozon."
+                            ) from error
                     write_page(stream, folder, budget, parts)
                     for part in parts:
                         digest.update(part)
@@ -327,6 +385,7 @@ def collect(client, credentials, source, options, folder, budget, update, source
                         saved_windows.add(window)
                         if page.terminal:
                             terminal_windows.add(window)
+                    telemetry.counters(records=summary["records"], pages=None if source == "realization_daily" else summary["pages"])
                     summary["bytes"] = stream.tell() + 2
                     if page.primary and len(preview) < 5:
                         for row in preview_rows(page):
@@ -382,6 +441,110 @@ def collect(client, credentials, source, options, folder, budget, update, source
         for key, windows in (("processed_windows", terminal_windows), ("saved_windows", saved_windows)):
             summary[key] = [{"start": start, "end": end} for start, end in sorted(windows)]
         summary["received_at"] = now().isoformat()
+        if checkpoint:
+            summary["reused_days"] = sorted(checkpoint.reused)
+            # Keep checkpoints until the complete manifest is saved by the caller.
+    return summary
+
+
+def collect_posting_reports(client, credentials, source, options, directory, budget, update):
+    period = period_for(source, options)
+    attempts = Counter()
+    deadline = client.limiter.clock() + 15 * 60
+    summary = {
+        "source": source,
+        "period": period,
+        "files": [],
+        "bytes": 0,
+        "records": 0,
+        "pages": 0,
+        "saved_responses": 0,
+        "download": False,
+        "completeness": "incomplete",
+        "status": "failed",
+        "http_attempts": attempts,
+        "received_at": now().isoformat(),
+    }
+
+    def read(method, params):
+        return client.read(
+            credentials,
+            method,
+            params,
+            deadline,
+            lambda: update(summary, True),
+            lambda key: attempts.update([METHODS[key]]),
+        ).body
+
+    def pause(seconds):
+        client.limiter.wait(seconds, deadline, lambda: update(summary, True))
+
+    exports = []
+    try:
+        available = report_numbers(
+            read, date.fromisoformat(period["start"]), date.fromisoformat(period["end"])
+        )
+        reports = sorted(available.items(), key=lambda report: (report[1], report[0]), reverse=True)
+        trial = options["mode"] == "trial"
+        for position, (number, (start, end)) in enumerate(reports[:1] if trial else reports, 1):
+            if client.limiter.clock() >= deadline:
+                raise deadline_error()
+            generated = postings_report(read, number, pause)
+            if generated is None:
+                exports.append(
+                    {"number": number, "start": start.isoformat(), "end": end.isoformat(), "state": "empty"}
+                )
+                continue
+            name = f"{source}.{position:03d}.csv"
+            size = summary["bytes"]
+            info = download_postings(
+                generated,
+                directory / name,
+                reserve=lambda written, chunk, saved=size: budget.add_page(directory, saved + written, chunk),
+            )
+            exports.append(
+                {
+                    "number": number,
+                    "start": start.isoformat(),
+                    "end": end.isoformat(),
+                    "filename": name,
+                    "state": "saved",
+                    **info,
+                }
+            )
+            summary["files"].append({"filename": name, **info})
+            summary["bytes"] += info["bytes"]
+            summary["records"] += 1
+            summary["saved_responses"] += 1
+            summary["pages"] += 1
+            update(summary, False)
+        summary.update(
+            status="ok" if summary["records"] else "empty",
+            completeness="trial" if trial else "complete",
+        )
+    except (OzonError, WildberriesError) as error:
+        summary["diagnostic"] = error.diagnostic()
+    except (OSError, httpx.HTTPError, ValueError, KeyError, TypeError):
+        summary["diagnostic"] = mark("report_file", "Не удалось проверить или сохранить отчет Ozon.")
+    if exports or summary["status"] == "empty":
+        filename = f"{source}.json"
+        path = directory / filename
+        try:
+            write_json(path, {"period": period, "reports": exports})
+            size = path.stat().st_size
+            summary["files"].append(
+                {"filename": filename, "bytes": size, "sha256": sha256(path.read_bytes()).hexdigest()}
+            )
+            summary["bytes"] += size
+            summary["download"] = True
+            if summary["status"] == "failed":
+                summary["status"] = "partial"
+        except OSError:
+            summary.update(
+                status="failed",
+                completeness="incomplete",
+                diagnostic=mark("file_write", "Не удалось сохранить индекс отчетов Ozon."),
+            )
     return summary
 
 
@@ -421,6 +584,11 @@ def run(
     with storage.operation() as budget:
         source_seconds = (seller_seconds, analytics_seconds)
         for index, source in enumerate(options["sources"], 1):
+            source_options = (
+                {**options, **options.get("posting_period", {})}
+                if source == "realization_postings"
+                else {**options, **options.get("source_periods", {}).get(source, {})}
+            )
 
             def update(row, waiting, source=source, index=index):
                 message = f"{LABELS[source]} ({index}/{len(options['sources'])}). Записей: {row['records']}."
@@ -436,7 +604,7 @@ def run(
                 progress(0, message)
 
             progress(0, f"{LABELS[source]} ({index}/{len(options['sources'])}).")
-            if source == "finance":
+            if source in {"finance", "realization_daily", "realization_postings"}:
                 lock = client.limiter.finance_lock(credentials.account_ref)
                 if not lock.acquire(timeout=90):
                     error = deadline_error().diagnostic()
@@ -446,7 +614,7 @@ def run(
                             "status": "failed",
                             "completeness": "incomplete",
                             "diagnostic": error,
-                            "period": period_for(source, options),
+                            "period": period_for(source, source_options),
                             "records": 0,
                             "pages": 0,
                             "download": False,
@@ -455,13 +623,27 @@ def run(
                     )
                     continue
                 try:
-                    row = collect(
-                        client, credentials, source, options, directory, budget, update, source_seconds
-                    )
+                    if source == "realization_postings":
+                        row = collect_posting_reports(
+                            client, credentials, source, source_options, directory, budget, update
+                        )
+                    else:
+                        row = collect(
+                            client,
+                            credentials,
+                            source,
+                            source_options,
+                            directory,
+                            budget,
+                            update,
+                            source_seconds,
+                        )
                 finally:
                     lock.release()
             else:
-                row = collect(client, credentials, source, options, directory, budget, update, source_seconds)
+                row = collect(
+                    client, credentials, source, source_options, directory, budget, update, source_seconds
+                )
             result["sources"].append(row)
         statuses = {row["status"] for row in result["sources"]}
         if statuses == {"failed"}:
@@ -473,6 +655,9 @@ def run(
         else:
             outcome, message = "complete", "Получение данных Ozon завершено."
         result.update(outcome=outcome, message=message, received_at=now().isoformat())
+        from app.core.telemetry import attach
+
+        attach(result, options)
         manifest = directory / "manifest.json"
         try:
             write_json(manifest, result)
@@ -484,4 +669,18 @@ def run(
                 diagnostic=diagnostic,
             )
             return result, {}, None, None, []
+        if (
+            options.get("trigger") in {"automatic", "control"}
+            and options.get("analytics_daily")
+            and any(
+                row["source"] == "analytics" and row["completeness"] == "complete"
+                for row in result["sources"]
+            )
+        ):
+            try:
+                AnalyticsCheckpoint(
+                    directory.parent.parent / "ozon_checkpoints", credentials, options
+                ).clear()
+            except (OSError, sqlite3.Error):
+                pass  # The committed manifest remains valid; the cache can be cleaned after a later success.
     return result, {}, manifest, manifest.name, []

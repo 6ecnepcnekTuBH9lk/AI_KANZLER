@@ -1,4 +1,9 @@
+import os
+from zipfile import BadZipFile
+
+from app.core.config import ROOT
 from app.core.exceptions import BusinessError
+from app.shared import update_kit
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict, SecretStr
 from sqlalchemy.exc import SQLAlchemyError
@@ -18,11 +23,13 @@ def same_origin(request: Request, response: Response):
 
 class ConnectionPatch(BaseModel):
     model_config = ConfigDict(extra="forbid")
+    paths: dict[str, str] | None = None
     smb_username: SecretStr | None = None
     smb_password: SecretStr | None = None
     wb_token: SecretStr | None = None
     ozon_client_id: SecretStr | None = None
     ozon_api_key: SecretStr | None = None
+    ozon_currency: SecretStr | None = None  # Accepted only for legacy clients.
     yandex_market_api_key: SecretStr | None = None
     lamoda_fbo_client_id: SecretStr | None = None
     lamoda_fbo_client_secret: SecretStr | None = None
@@ -33,7 +40,7 @@ class ConnectionPatch(BaseModel):
 
     def changes(self):
         result = {}
-        for key in self.model_fields_set:
+        for key in self.model_fields_set - {"paths", "ozon_currency"}:
             secret = getattr(self, key)
             value = secret.get_secret_value() if secret is not None else ""
             if not value.strip() or len(value) > 4096 or set(value.strip()) <= {"•", "*", "●"}:
@@ -54,6 +61,11 @@ class ConnectionPatch(BaseModel):
         return result
 
 
+@router.get("/source-paths", dependencies=[Depends(same_origin)])
+def source_paths(request: Request):
+    return request.app.state.connections.sources()["paths"]
+
+
 @router.get("/connections", dependencies=[Depends(same_origin)])
 def connection_status(request: Request):
     return request.app.state.connections.status()
@@ -63,7 +75,9 @@ def connection_status(request: Request):
 def save_connections(request: Request, body: ConnectionPatch):
     try:
         changes = body.changes()
-        status = request.app.state.connections.update(changes)
+        status = request.app.state.connections.update(changes, body.paths)
+        if body.paths:
+            request.app.state.activate_master()
         client = getattr(request.app.state, "lamoda", None)
         if client is not None:
             for model in ("fbo", "fbs"):
@@ -72,3 +86,29 @@ def save_connections(request: Request, body: ConnectionPatch):
         return status
     except SQLAlchemyError:
         raise BusinessError("Не удалось сохранить настройки подключения.") from None
+
+@router.post("/update-archive", dependencies=[Depends(same_origin)])
+def update_archive(request: Request):
+    local = {"127.0.0.1", "localhost", "::1"}
+    if not request.headers.get("origin") or (
+        os.getenv("KANZLER_ALLOW_UPDATE_EXPORT") != "1"
+        and (not request.client or request.client.host not in local or request.url.hostname not in local)
+    ):
+        raise HTTPException(403, "Скачивание разрешено только администратору на доверенном узле.")
+    state = request.app.state
+    if not state.release_lock.acquire(blocking=False):
+        raise HTTPException(409, "Архив уже формируется. Дождитесь завершения.")
+    try:
+        if not state.release_list:
+            raise update_kit.InvalidKit
+        name, content = update_kit.archive(ROOT, state.release_list)
+    except (OSError, ValueError, KeyError, TypeError, BadZipFile):
+        raise HTTPException(
+            503, "Не удалось проверить комплект обновления. Проверьте состав установленной версии."
+        ) from None
+    finally:
+        state.release_lock.release()
+    return Response(
+        content, media_type="application/zip",
+        headers={**NO_STORE, "Content-Disposition": f'attachment; filename="{name}"'},
+    )

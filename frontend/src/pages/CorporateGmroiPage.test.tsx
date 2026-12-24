@@ -184,7 +184,7 @@ it(
     expect(
       await screen.findByText("Актуальность данных: 09.03.2030, 12:17"),
     ).toBeVisible();
-    expect(await screen.findByText("2,799 · Ниже цели")).toBeVisible();
+    expect(await screen.findByText("2,799 - Ниже цели")).toBeVisible();
     expect(screen.getByTestId("goal-line")).toHaveTextContent("2.8");
     const dynamics = within(
       screen

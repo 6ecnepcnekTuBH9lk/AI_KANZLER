@@ -19,8 +19,9 @@ import favicon from "../assets/favicon-32.png?url";
 
 afterEach(cleanup);
 
-it("сохраняет 29 записей и семь работающих проектов, включая KPI запаса", () => {
+it("сохраняет 29 записей, семь полностью работающих проектов и доступную часть MUP/ROS", () => {
   expect(modules.map((module) => module.id)).toEqual([
+    "marketplace_analytics",
     "merchandise",
     "tnved",
     "certificates",
@@ -33,7 +34,7 @@ it("сохраняет 29 записей и семь работающих про
     "inventory_months",
     "aged_stock",
   ]);
-  expect(new Set(modules.map((module) => module.route)).size).toBe(11);
+  expect(new Set(modules.map((module) => module.route)).size).toBe(12);
   expect(projects).toHaveLength(29);
   expect(new Set(projects.map((project) => project.id)).size).toBe(29);
   expect(projects.every((project) => project.description.trim())).toBe(true);
@@ -70,10 +71,11 @@ it("сохраняет 29 записей и семь работающих про
   ]);
   expect(
     projects.filter((project) => project.status === "Планируется"),
-  ).toHaveLength(22);
+  ).toHaveLength(21);
   expect(new Set(projects.map((project) => project.status))).toEqual(
-    new Set(projectStatuses.filter((status) => status !== "Частично реализован")),
+    new Set(projectStatuses),
   );
+  expect(projects.find((project) => project.id === "mup-ros")?.status).toBe("Частично реализован");
   expect(
     projectPriorities.map(
       (priority) => projects.filter((p) => p.priority === priority).length,
@@ -120,6 +122,7 @@ it("ищет инициативы по названию и не дает зап�
       .getAllByRole("link", { name: /Открыть/ })
       .map((link) => link.getAttribute("href")),
   ).toEqual([
+    "#/modules/marketplace_analytics",
     "#/modules/certificates",
     "#/modules/tnved",
     "#/modules/shipment_documents",
@@ -187,7 +190,7 @@ it("форматирует все названия и типы только в �
       "Ответы на отзывы",
       "Расчет ЗП",
       "KPI запаса",
-      "MUP/ROS",
+      "Аналитика маркетплейсов",
       "RocketData",
     ]),
   );

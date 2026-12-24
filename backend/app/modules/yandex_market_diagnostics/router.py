@@ -23,6 +23,7 @@ from app.shared.marketplaces.yandex_market.sources import (
 )
 from app.shared.models import YANDEX_MARKET_DIAGNOSTIC_MODULE as MODULE
 from app.shared.models import Job
+from app.shared.operation_removal import remove_operations
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, ConfigDict, Field
@@ -44,6 +45,7 @@ Source = Literal[
     "services",
     "payments",
     "analytics",
+    "boost",
     "movement",
     "turnover",
 ]
@@ -85,7 +87,7 @@ def summarize(operation, db, files, *, root):
 
 class DownloadRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    sources: list[Source] = Field(min_length=1, max_length=14)
+    sources: list[Source] = Field(min_length=1, max_length=len(LABELS))
     mode: Literal["trial", "full"] = "trial"
     campaign_ids: list[int] = Field(default_factory=list, max_length=100)
     start: date | None = None
@@ -152,8 +154,7 @@ def for_current_key(request, db):
     return last_connection(db, credentials[1] if credentials else None)
 
 
-def submit(request, options, requested=None):
-    state = request.app.state
+def submit(state, options, requested=None, **admission):
     credentials = state.connections.yandex_market_credentials(create=True)
     if not credentials:
         raise HTTPException(409, "Заполните API-ключ Яндекс Маркета в настройках подключения.")
@@ -191,6 +192,7 @@ def submit(request, options, requested=None):
             deduplicate=True,
             runner=runner,
             max_active=max(1, min(4, state.settings.workers - 1)),
+            **admission,
         )
     }
 
@@ -225,12 +227,12 @@ def shops(request: Request):
 
 @router.post("/connection", status_code=202, dependencies=[Depends(enabled)])
 def connection(request: Request):
-    return submit(request, {"kind": "connection"})
+    return submit(request.app.state, {"kind": "connection"})
 
 
 @router.post("/downloads", status_code=202, dependencies=[Depends(enabled)])
 def download(request: Request, body: DownloadRequest):
-    return submit(request, body.options(report_day()), body.campaign_ids)
+    return submit(request.app.state, body.options(report_day()), body.campaign_ids)
 
 
 @router.get("/history", dependencies=[Depends(enabled)])
@@ -245,7 +247,7 @@ def history(
 
 @router.delete("/history", dependencies=[Depends(enabled)])
 def clear_history(request: Request):
-    result = request.app.state.jobs.clear_marketplace_history(MODULE)
+    result = remove_operations(request.app.state, MODULE)
     if result["active"]:
         raise HTTPException(409, "Дождитесь завершения всех технических операций Яндекс Маркета.")
     with request.app.state.sessions() as db:
@@ -260,7 +262,7 @@ def selection(request: Request, selected: HistorySelection):
 
 @router.delete("/history/selection", dependencies=[Depends(enabled)])
 def delete_selection(request: Request, selected: HistorySelection):
-    result = request.app.state.jobs.clear_marketplace_history(MODULE, selected.unique_ids())
+    result = remove_operations(request.app.state, MODULE, selected.unique_ids())
     with request.app.state.sessions() as db:
         return {**result, "last_connection": for_current_key(request, db)}
 

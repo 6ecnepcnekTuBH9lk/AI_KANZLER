@@ -229,6 +229,10 @@ class Registry:
             return None
         return db
 
+    def runs(self):
+        with self.transaction() as db:
+            return db.execute("SELECT id,created,summary FROM matching_runs").fetchall()
+
     def last_run(self):
         with self.transaction() as db:
             return db.execute("SELECT * FROM matching_runs ORDER BY rowid DESC LIMIT 1").fetchone()
@@ -274,11 +278,16 @@ class Registry:
                     "AND available=1"
                 )
             }
-        return {
-            scope: source
-            for scope, source in sources.items()
-            if scope.key in recheck or applied.get(scope.key) != (source.digest, master, VERSION)
-        }
+        pending = {}
+        for scope, source in sources.items():
+            previous, previous_master, algorithm = applied.get(scope.key, (None, None, None))
+            if (
+                scope.key in recheck
+                or not source.matches(previous)
+                or (previous_master, algorithm) != (master, VERSION)
+            ):
+                pending[scope] = source
+        return pending
 
     def target_keys(self, scopes):
         # Only selected namespaces should be read. Retired rows can reappear.
@@ -298,13 +307,24 @@ class Registry:
             row = db.execute("SELECT * FROM matching_products WHERE id=?", (product_id,)).fetchone()
             return with_current_sources(decode(row), active_master, unavailable_scopes)
 
-    def history(self, product_id, limit=30, offset=0):
+    def revisions(self, product_id):
+        with self.transaction() as db:
+            return [
+                str(row[0])
+                for row in db.execute(
+                    "SELECT revision FROM matching_history WHERE product_id=? ORDER BY revision DESC",
+                    (product_id,),
+                )
+            ]
+
+    def history(self, product_id, limit=30, offset=0, *, excluded=()):
         with self.transaction() as db:
             return [
                 decode(row)
                 for row in db.execute(
-                    "SELECT * FROM matching_history WHERE product_id=? ORDER BY revision DESC LIMIT ? OFFSET ?",
-                    (product_id, limit, offset),
+                    "SELECT * FROM matching_history WHERE product_id=? AND revision NOT IN "
+                    "(SELECT value FROM json_each(?)) ORDER BY revision DESC LIMIT ? OFFSET ?",
+                    (product_id, dump([int(key) for key in excluded]), limit, offset),
                 )
             ]
 
@@ -414,8 +434,21 @@ class Registry:
 
     def publish(self, sources, products, decisions, valid, master, operation, fingerprint, issues, expected):
         with self.transaction(write=True) as db:
+            breakdown = []
             for scope, source in sources.items():
-                catalog = digest([scope.key, source.digest])
+                stats = {
+                    "market": scope.market,
+                    "model": scope.model,
+                    "matched": 0,
+                    "unmatched": 0,
+                    "conflicts": 0,
+                }
+                breakdown.append(stats)
+                catalog = (
+                    digest([scope.key, source.version, source.job])
+                    if source.content_digest
+                    else digest([scope.key, source.digest])
+                )
                 members = products[scope]
                 db.execute(
                     "INSERT OR IGNORE INTO matching_catalogs VALUES(?,?,?,?,?,?,?,?,?)",
@@ -426,7 +459,7 @@ class Registry:
                         scope.account,
                         scope.model,
                         source.job,
-                        source.digest,
+                        source.version,
                         source.received,
                         len(members),
                     ),
@@ -449,6 +482,9 @@ class Registry:
                         merged = context_decision(previous, calculated, {pair(target): target})
                     else:
                         merged = context_decision(previous, calculated, valid)
+                    status = merged["status"]
+                    stats["matched" if status in ACTIVE else "unmatched"] += 1
+                    stats["conflicts"] += int(status in {"ambiguous", "conflict"})
                     self._save(
                         db,
                         product,
@@ -480,8 +516,16 @@ class Registry:
                 )
             db.execute(
                 "INSERT INTO matching_runs VALUES(?,?,?,?,?,?)",
-                (operation, fingerprint, master, stamp(), VERSION, dump({"unavailable": issues})),
+                (
+                    operation,
+                    fingerprint,
+                    master,
+                    stamp(),
+                    VERSION,
+                    dump({"unavailable": issues, "breakdown": breakdown}),
+                ),
             )
+            return breakdown
 
     def manual(self, product_id, revision, target, reason, mode, master, valid_from, valid_until):
         with self.transaction(write=True) as db:

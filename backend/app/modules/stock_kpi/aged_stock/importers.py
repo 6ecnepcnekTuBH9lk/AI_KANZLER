@@ -4,7 +4,9 @@ from dataclasses import dataclass
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 
+from app.shared.exchange import AGED as FOLDER
 from app.shared.exchange import ExchangeError, Snapshot
+from app.shared.source_paths import DEFAULT_FILES
 from app.shared.strict_json import finite_json, object_fields
 from pydantic import ValidationError
 
@@ -13,7 +15,7 @@ from ..corporate_gmroi.models import GROUPS
 from .metrics import calendar
 from .models import UNASSIGNED, Export, Row
 
-FOLDER, FILENAME = "Aged_Stock", "Aged_Stock.json"
+FILENAME = DEFAULT_FILES[FOLDER]
 
 
 def diagnostics(index):
@@ -66,7 +68,7 @@ def parse(snapshot):
             object_pairs_hook=object_fields,
         )
     except (ValueError, RecursionError):
-        invalid("Файл Aged_Stock.json поврежден или не является JSON UTF-8.", "invalid_json")
+        invalid(f"Файл {snapshot.name} поврежден или не является JSON UTF-8.", "invalid_json")
     version = raw.get("ВерсияСхемы") if isinstance(raw, dict) else None
     if type(version) is int and version != 1:
         invalid("Версия схемы Aged Stock не поддерживается.", "schema_version")
@@ -117,12 +119,7 @@ def parse(snapshot):
 
 
 def read_snapshot(exchange):
-    filename = next(
-        (name for name in exchange.files(FOLDER, ".json") if name.casefold() == FILENAME.casefold()), None
-    )
-    if filename is None:
-        invalid("В каталоге обмена отсутствует Aged_Stock.json.", "missing_file")
-    return exchange.read(FOLDER, filename)
+    return exchange.read_json(FOLDER)
 
 
 def load(exchange):

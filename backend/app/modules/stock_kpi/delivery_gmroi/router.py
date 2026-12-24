@@ -7,7 +7,7 @@ from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import FileResponse
 
 from .analytics import analyze, warnings
-from .importers import discover
+from .importers import MODULE_FOLDER, discover
 from .models import ReportRequest
 from .operations import request_bundle
 from .service import MODULE, PREFIX
@@ -17,7 +17,7 @@ Kind = Literal["all", "seasonal", "nos"]
 
 
 def _discover(request):
-    return discover(request.app.state.exchange.snapshot())
+    return discover(request.app.state.connections.source(MODULE_FOLDER, request.app.state.settings.max_upload_bytes))
 
 
 def _season(request, identifier, version=None):

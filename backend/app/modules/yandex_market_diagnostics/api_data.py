@@ -7,6 +7,34 @@ from app.shared.marketplaces.yandex_market.client import MarketError
 from app.shared.marketplaces.yandex_market.sources import businesses, intervals, period_for
 from app.shared.models import now
 
+OFFERS = "OFFERS_AND_CARDS_MANAGEMENT"
+INVENTORY = "INVENTORY_AND_ORDER_PROCESSING"
+FINANCE = "FINANCE_AND_ACCOUNTING"
+PROMOTION = "PROMOTION"
+SOURCE_SCOPES = {
+    "products": (OFFERS,),
+    "prices": ("PRICING",),
+    "promos": (PROMOTION,),
+    "stocks_market": (OFFERS,),
+    "stocks_seller": (OFFERS,),
+    "orders": (INVENTORY,),
+    "orders_report": (INVENTORY, PROMOTION, FINANCE),
+    "returns": (INVENTORY, FINANCE),
+    "realization": (FINANCE,),
+    "services": (FINANCE,),
+    "payments": (FINANCE,),
+    "analytics": (FINANCE,),
+    "boost": (PROMOTION, FINANCE),
+    "movement": (INVENTORY, OFFERS),
+    "turnover": (OFFERS, FINANCE),
+}
+
+
+def scope_granted(scopes, groups):
+    return bool(scopes & {"ALL_METHODS", "ALL_METHODS_READ_ONLY"}) or any(
+        group in scopes or f"{group}_READ_ONLY" in scopes for group in groups
+    )
+
 
 def schema(field, expected, value):
     actual = type(value[field]).__name__ if field in value else "отсутствует"
@@ -66,7 +94,7 @@ def pages(
         except MarketError as error:
             endpoint = f"{method} {path}"
             status = "OK" if payload.get("status") == "OK" else "без поля status"
-            error.message = f"{endpoint} · разбор ответа ({status}). {error.message}"
+            error.message = f"{endpoint} - разбор ответа ({status}). {error.message}"
             error.details.update(endpoint=endpoint, stage="parse", api_status=status)
             raise
         if result[field]:
@@ -140,16 +168,14 @@ def check_connection(client, key, progress):
         "products": ("OFFERS_AND_CARDS_MANAGEMENT",),
         "prices": ("PRICING",),
         "promos": ("PROMOTION",),
-        "stocks": ("INVENTORY_AND_ORDER_PROCESSING",),
+        "stocks": (OFFERS,),
         "orders": ("INVENTORY_AND_ORDER_PROCESSING",),
         "returns": ("INVENTORY_AND_ORDER_PROCESSING", "FINANCE_AND_ACCOUNTING"),
         "finance": ("FINANCE_AND_ACCOUNTING",),
         "analytics": ("FINANCE_AND_ACCOUNTING",),
     }
     for name, groups in allowed.items():
-        granted = bool(scopes & {"ALL_METHODS", "ALL_METHODS_READ_ONLY"}) or any(
-            group in scopes or f"{group}_READ_ONLY" in scopes for group in groups
-        )
+        granted = scope_granted(scopes, groups)
         checked(name, "declared" if granted else "not_tested")
     usable = categories["shops"]["status"] == "ok"
     return {
@@ -157,6 +183,15 @@ def check_connection(client, key, progress):
         "outcome": "complete" if usable else "failed",
         "categories": categories,
         "shops": shops,
+        **(
+            {
+                "permitted_sources": [
+                    source for source, groups in SOURCE_SCOPES.items() if scope_granted(scopes, groups)
+                ]
+            }
+            if categories["auth"]["status"] == "ok"
+            else {}
+        ),
         "checked_at": now().isoformat(),
         "message": "Проверка подключения Яндекс Маркета завершена."
         if usable

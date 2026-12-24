@@ -1,26 +1,18 @@
-import os
 from datetime import date, datetime
 from functools import lru_cache
-from pathlib import Path
 
-from app.core.config import RESOURCES
 from app.core.exceptions import InputError
 from app.shared.excel import norm, number, read_tables
+from app.shared.source_paths import MERCHANDISE_ENV as DIRECTORY_ENV
+from app.shared.source_paths import legacy_workbooks as resource_directory
 from openpyxl import load_workbook
 
-DEFAULT_DIRECTORY = RESOURCES / "kanzler-merchandise-performance-controller"
-DIRECTORY_ENV = "KANZLER_MERCHANDISE_RESOURCES_DIR"
 WEEKLY_FILES = {
     "categories": "ОЗ25 продажи по неделям (по группам-видам).xlsx",
     "articles": "ОЗ25 продажи по неделям (по-артикульно).xlsx",
 }
 FINAL_FILE = "Анализ продаж ОЗ 25 на  02.03.2026.xlsx"
 REQUIRED_FILES = (*WEEKLY_FILES.values(), FINAL_FILE)
-
-
-def resource_directory():
-    configured = os.getenv(DIRECTORY_ENV)
-    return Path(configured).expanduser().resolve() if configured else DEFAULT_DIRECTORY
 
 
 def historical_index():

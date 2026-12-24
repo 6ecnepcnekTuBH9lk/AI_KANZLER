@@ -12,6 +12,7 @@ from time import monotonic, sleep
 from urllib.parse import urljoin, urlsplit
 
 import httpx
+from app.core import telemetry
 from app.shared.strict_json import finite_json, object_fields
 
 API = "https://api.partner.market.yandex.ru"
@@ -47,7 +48,14 @@ def remaining(deadline):
 def wait(seconds, deadline):
     if seconds >= remaining(deadline):
         raise MarketError("timeout", "Ожидание превышает оставшийся бюджет времени.")
-    sleep(max(0, seconds))
+    with telemetry.waiting(seconds):
+        sleep(max(0, seconds))
+
+
+def tracked_wait(seconds, deadline, *, quota):
+    started = monotonic()
+    wait(seconds, deadline)
+    telemetry.waited(monotonic() - started, quota=quota)
 
 
 def approved_report_url(value):
@@ -174,7 +182,7 @@ def upstream_error(response, method, path, deadline, params, body, generate):
         )
     ):
         error.details["api_message"] = message
-        error.message = f"Допустимый размер страницы — {match[1]}. Передано {match[2]}."
+        error.message = f"Допустимый размер страницы - {match[1]}. Передано {match[2]}."
     if status in (420, 429):
         for pattern, kind, label in (
             (r"active reports|simultaneous reports", "active_reports", "Достигнут лимит активных отчетов."),
@@ -282,10 +290,11 @@ class YandexMarketClient:
                 )
             self.schedule = {k: v for k, v in self.schedule.items() if v > now}
             self.schedule[key] = planned + seconds
-        wait(planned - now, deadline)
+        tracked_wait(planned - now, deadline, quota=True)
 
     def api(self, key, method, path, deadline, *, params=None, body=None, generate=False, raw=False):
         for attempt in range(4):
+            status = None
             if path == "/v2/campaigns":
                 self.generate_slot(path, 0, 3.6, deadline)
             elif path.endswith(("/offer-mappings", "/offer-cards")):
@@ -294,6 +303,7 @@ class YandexMarketClient:
                 self.generate_slot(path, 0, 60 * int(params["limit"]) / 5000, deadline)
             timeout = min(30, remaining(deadline))
             try:
+                telemetry.attempted()
                 with self.http.stream(
                     method,
                     API + path,
@@ -303,6 +313,7 @@ class YandexMarketClient:
                     headers={"Api-Key": key, "Accept": "application/json"},
                 ) as response:
                     status = response.status_code
+                    telemetry.responded(status)
                     if (stats := RESPONSE_STATS.get()) is not None:
                         stats["http_responses"] += 1
                     if status in (420, 429) and not generate and attempt < 3:
@@ -339,7 +350,7 @@ class YandexMarketClient:
                                 else "UNKNOWN"
                             )
                             error = MarketError(
-                                "api_status", f"{method} {path} · API вернул статус {api_status}.", status
+                                "api_status", f"{method} {path} - API вернул статус {api_status}.", status
                             )
                             error.details.update(
                                 endpoint=f"{method} {path}", stage="parse", api_status=api_status
@@ -353,7 +364,7 @@ class YandexMarketClient:
                         "Нет подтверждения генерации отчета." if generate else "Яндекс Маркет не ответил.",
                     ) from None
                 delay = 2**attempt
-            wait(delay, deadline)
+            tracked_wait(delay, deadline, quota=status in (420, 429))
         raise AssertionError("unreachable")
 
     def report_chunks(self, url, deadline):
@@ -374,7 +385,9 @@ class YandexMarketClient:
                     headers["Host"] = host
                     extensions["sni_hostname"] = host
                 request = httpx.Request("GET", target, headers=headers, extensions=extensions)
+                telemetry.attempted()
                 with closing(self.download_transport.handle_request(request)) as response:
+                    telemetry.responded(response.status_code)
                     if response.status_code in (301, 302, 303, 307, 308):
                         location = response.headers.get("Location")
                         if not location:

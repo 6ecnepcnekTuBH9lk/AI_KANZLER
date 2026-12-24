@@ -468,3 +468,54 @@ def test_catalogue_sort_filter_and_resolve_presentations_in_batches(instance):
             get_page(25)
             assert len(executed) == calls
         view.db.set_trace_callback(None)
+
+
+def test_paths_snapshot_auto_check_restart_and_safe_cleanup(tmp_path, monkeypatch):
+    monkeypatch.delenv("KANZLER_MERCHANDISE_RESOURCES_DIR", raising=False)
+    data = tmp_path / "data"
+    config = Settings(data, f"sqlite:///{tmp_path.as_posix()}/platform.sqlite", master_reserve_mib=64)
+    root = tmp_path / "exchange"
+    source = root / DIRECTORY / FILENAME
+    source.parent.mkdir(parents=True)
+    write(source, snapshot())
+    other = root / "Новый.json"
+    write(other, snapshot(102))
+    patch = "/api/settings/connections"
+    listing = "/api/settings/source-paths"
+    with TestClient(create_app(config)) as client:
+        assert client.patch(patch, json={"smb_password": "sample-only", "wb_token": "test-only"}).is_success
+        assert client.patch(patch, json={"paths": {"root": str(root)}}).is_success
+        assert client.get(listing).json()[DIRECTORY] == f"{DIRECTORY}/{FILENAME}"
+        first = client.post(BASE + "/check").json()["id"]
+        assert client.patch(patch, json={"paths": {DIRECTORY: other.name}}).is_success
+        original = await_job(client, first)
+        assert original["result"]["export_id"] == str(UUID(int=100))
+        service = client.app.state.master
+        next_run = service.check("automatic")
+        automatic = await_job(client, next_run["id"])
+        assert automatic["result"]["export_id"] == str(UUID(int=102))
+        assert service.connections.smb_overrides()["smb_password"] == "sample-only"
+        assert service.connections.wb_token() == "test-only"
+        assert "sample-only" not in client.get(listing).text
+        assert (
+            client.patch(patch, json={"paths": {DIRECTORY: "../bad.json"}, "wb_token": "wrong"}).status_code
+            == 422
+        )
+        assert service.connections.wb_token() == "test-only"
+        assert client.patch(patch, json={"paths": {DIRECTORY: "missing.json"}}).is_success
+        assert client.post(BASE + "/check").json()["state"] == "unavailable"
+        rows = client.get(BASE + "/history").json()["items"]
+        assert len(rows) == 3 and rows[0]["status"] == "failed" and rows[1]["trigger"] == "automatic"
+        assert client.get("/api/history").json()["total"] == 0
+        deleted = client.request("DELETE", "/api/journals/master", json={"all": True}).json()
+        assert deleted["deleted"] == 2 and "Действующая версия" in deleted["warning"]
+        assert not service.store.version_path(first).exists()
+        assert service.store.version_path(next_run["id"]).is_file()
+        active = client.get(BASE + "/status").json()["active"]
+        assert active["summary"]["counts"]["costs"] > 0
+    with TestClient(create_app(config)) as client:
+        assert client.get(listing).json()[DIRECTORY] == "missing.json"
+        assert client.get(BASE + "/status").json()["active"] == active
+        assert client.get(BASE + "/history").json()["total"] == 1
+        assert client.get(BASE + "/history/" + first).status_code == 404
+        assert source.exists() and other.exists()

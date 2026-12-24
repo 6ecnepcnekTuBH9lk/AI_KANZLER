@@ -16,6 +16,41 @@ afterEach(() => {
   window.history.replaceState(null, "", "/");
 });
 
+function saveButton(title = "Настройки подключения") {
+  return within(screen.getByText(title).closest<HTMLElement>(".ant-card")!).getByRole("button", { name: "Сохранить" });
+}
+
+it("показывает общий сетевой путь и сохраняет только правки путей без валюты и секретов", async () => {
+  const paths = { root: "\\\\server\\share", TIM: "TIM/TIM.json" };
+  const fetcher = vi.spyOn(globalThis, "fetch").mockImplementation(async url =>
+    Response.json(url === location ? ready : paths));
+  render(<ConnectionSettingsCard />);
+  expect(screen.queryByLabelText("Валюта отчета о реализации")).toBeNull();
+  expect(await screen.findByText("\\\\server\\share\\TIM\\TIM.json")).toBeVisible();
+  const field = screen.getByLabelText("Общий запас в месяцах (TIM)");
+  fireEvent.change(field, { target: { value: "Отчеты/Декабрь.json" } });
+  expect(screen.getByText("\\\\server\\share\\Отчеты\\Декабрь.json")).toBeVisible();
+  const token = screen.getByLabelText("API-ключ WB");
+  fireEvent.change(token, { target: { value: "fixture-token" } });
+  const save = saveButton("Пути к файлам");
+  expect(save.closest(".ant-card")).not.toBe(saveButton().closest(".ant-card"));
+  expect(save.closest("form")?.lastElementChild).toBe(save);
+  fireEvent.click(save);
+  await screen.findByText("Пути к файлам сохранены");
+  expect(token).toHaveValue("fixture-token");
+  expect(saveButton()).toBeEnabled();
+  expect(save).toBeDisabled();
+  fireEvent.change(field, { target: { value: "Еще один путь" } });
+  fireEvent.click(saveButton());
+  await screen.findByText("Настройки подключения сохранены");
+  expect(field).toHaveValue("Еще один путь");
+  expect(save).toBeEnabled();
+  expect(fetcher).toHaveBeenLastCalledWith(location, expect.objectContaining({ body: JSON.stringify({ wb_token: "fixture-token" }) }));
+  expect(fetcher).toHaveBeenCalledWith(location, expect.objectContaining({
+    body: JSON.stringify({ paths: { TIM: "Отчеты/Декабрь.json" } }),
+  }));
+});
+
 it("маскирует двенадцать полей и записывает только измененные реквизиты", async () => {
   const fetcher = vi.spyOn(globalThis, "fetch").mockImplementation(async (_, options) =>
     Response.json(options?.method === "PATCH" ? ready : { ...ready, wb_token: false }),
@@ -37,7 +72,7 @@ it("маскирует двенадцать полей и записывает �
   fireEvent.change(token, { target: { value: "fixture-token" } });
   fireEvent.change(ozonId, { target: { value: "90001" } });
   fireEvent.change(screen.getByLabelText("Seller ID Lamoda FBS"), { target: { value: "00077" } });
-  fireEvent.click(screen.getByRole("button", { name: "Сохранить" }));
+  fireEvent.click(saveButton());
   expect(await screen.findByText("Настройки подключения сохранены")).toBeInTheDocument();
   expect(fetcher).toHaveBeenCalledWith(location, expect.objectContaining({
     method: "PATCH", body: JSON.stringify({ wb_token: "fixture-token", ozon_client_id: "90001", lamoda_fbs_seller_id: "00077" }),
@@ -56,7 +91,7 @@ it("обрабатывает ошибку записи и оставляет в�
   const field = screen.getByLabelText("Логин 1С");
   await waitFor(() => expect(field).toBeEnabled());
   fireEvent.change(field, { target: { value: "fixture-user" } });
-  fireEvent.click(screen.getByRole("button", { name: "Сохранить" }));
+  fireEvent.click(saveButton());
   expect(await screen.findByText("Не удалось сохранить настройки подключения.")).toBeVisible();
   expect(field).toHaveValue("fixture-user");
   expect(screen.queryByText("Настройки подключения сохранены")).not.toBeInTheDocument();
@@ -88,14 +123,14 @@ it("после сохранения убирает предупреждение 
   const field = await screen.findByLabelText("API-ключ WB");
   await waitFor(() => expect(field).toBeEnabled());
   fireEvent.change(field, { target: { value: "fixture-token" } });
-  fireEvent.click(screen.getByRole("button", { name: "Сохранить" }));
+  fireEvent.click(saveButton());
   await screen.findByText("Настройки подключения сохранены");
   fireEvent.click(screen.getAllByRole("link", { name: "Главная" })[0]);
   await screen.findByRole("heading", { name: "Доступные инструменты" });
   expect(screen.queryByText("Не заполнены необходимые настройки подключения.")).not.toBeInTheDocument();
 });
 
-it("группирует административные пункты и выделяет API WB при переходе", async () => {
+it("группирует административные пункты и выделяет API маркетплейсов на странице WB", async () => {
   vi.spyOn(globalThis, "fetch").mockImplementation(async (url) =>
     Response.json(String(url).endsWith("/availability") ? { enabled: false } : { items: [], total: 0 }),
   );
@@ -103,14 +138,16 @@ it("группирует административные пункты и выд
   const group = screen.getByText("Администрирование").closest(".nav-group");
   const entries = within(group as HTMLElement);
   expect(entries.getAllByRole("link").map((link) => link.textContent?.replace(/\s+/g, " "))).toEqual(
-    ["Каталог проектов", "История операций", "Настройки", "API WB", "API Ozon", "API Яндекс Маркет", "API Lamoda", "Справочник номенклатуры 1С", "Сопоставление номенклатуры"],
+    ["Каталог проектов", "История операций", "Настройки", "API маркетплейсов", "Справочник номенклатуры 1С", "Сопоставление номенклатуры"],
   );
   const separator = entries.getByRole("separator");
   expect(separator.previousElementSibling).toHaveTextContent("Настройки");
-  expect(separator.nextElementSibling).toHaveTextContent("API WB");
-  const link = screen.getByRole("link", { name: "API WB" });
+  expect(separator.nextElementSibling).toHaveTextContent("API маркетплейсов");
+  const link = entries.getByRole("link", { name: "API маркетплейсов" });
   fireEvent.click(link);
-  expect(await screen.findByRole("heading", { name: "API WB" })).toBeVisible();
+  const wildberries = (await screen.findByRole("heading", { name: "Wildberries" })).closest<HTMLElement>(".module-card")!;
+  fireEvent.click(within(wildberries).getByRole("link", { name: "Открыть" }));
+  expect(await screen.findByRole("heading", { name: "API Wildberries" })).toBeVisible();
   expect(link).toHaveAttribute("aria-current", "page");
 });
 
@@ -133,10 +170,7 @@ it.each(["expanded", "compact", "mobile"])("показывает разные и
     const icons = {
       "Каталог проектов": "folder-open",
       "История операций": "history",
-      "API WB": "shopping",
-      "API Ozon": "inbox",
-      "API Яндекс Маркет": "shop",
-      "API Lamoda": "skin",
+      "API маркетплейсов": "api",
       "Справочник номенклатуры 1С": "database",
       "Сопоставление номенклатуры": "link",
       "Настройки": "setting",

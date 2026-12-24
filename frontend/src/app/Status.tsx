@@ -1,5 +1,6 @@
 import { Tag } from "antd";
 import { stateNames } from "../api";
+import { displayMessage } from "./displayText";
 
 const tones: Record<string, string> = {
   ХИТ: "success",
@@ -9,6 +10,8 @@ const tones: Record<string, string> = {
   "Код определен": "success",
   Подтверждено: "success",
   "Подтверждено с ограничениями": "warning",
+  "Выполнен": "success",
+  "Завершен с ограничениями": "warning",
   Конфликт: "error",
   CONFIRMED: "success",
   "Техническая ошибка": "error",
@@ -23,7 +26,7 @@ export function Status({ value }: { value: string }) {
   const label = value === "Код определ\u0451н" ? "Код определен" : value;
   return (
     <Tag className="status-tag" color={tones[label] ?? "default"}>
-      {stateNames[label] || label}
+      {displayMessage(stateNames[label] || label)}
     </Tag>
   );
 }

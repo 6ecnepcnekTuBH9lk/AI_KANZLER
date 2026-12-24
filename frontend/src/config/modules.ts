@@ -3,11 +3,16 @@ import {
   BarChartOutlined,
   CalendarOutlined,
   FileSearchOutlined,
+  PieChartOutlined,
   SwapOutlined,
   TagsOutlined,
   DashboardOutlined,
 } from "@ant-design/icons";
 import type { Job } from "../api";
+import lamodaLogo from "../assets/marketplace-lamoda.ico";
+import marketLogo from "../assets/marketplace-market.svg";
+import ozonLogo from "../assets/marketplace-ozon.png";
+import wbLogo from "../assets/marketplace-wb.ico";
 
 export const departments = [
   "Интернет-магазин",
@@ -45,7 +50,19 @@ export const agedStockModule = {
   childOnly: true,
 } satisfies Module;
 
+export const marketplaceAnalyticsTitle = "Аналитика маркетплейсов";
+export const marketplaceAnalyticsDescription = "Комплексный анализ продаж, ассортимента, товарных остатков, финансовой эффективности и продвижения на маркетплейсах.";
+
 export const modules: readonly Module[] = [
+  {
+    id: "marketplace_analytics",
+    title: marketplaceAnalyticsTitle,
+    department: "Маркетплейсы",
+    description: marketplaceAnalyticsDescription,
+    icon: PieChartOutlined,
+    route: "/modules/marketplace_analytics",
+    availability: "available",
+  },
   {
     id: "merchandise",
     title: "Анализ продаж",
@@ -161,6 +178,39 @@ export const masterDataRoute = "/administration/master-data";
 export const matchingRoute = "/administration/product-matching";
 export const matchingTitle = "Сопоставление номенклатуры";
 export const lamodaAdministrationRoute = "/administration/api-lamoda";
+export const marketplaceApiRoute = "/administration/marketplace-api";
+export const marketplaceApiTitle = "API маркетплейсов";
+export const marketplaceApiModules = {
+  wb: {
+    cardTitle: "Wildberries",
+    title: "API Wildberries",
+    route: wbAdministrationRoute,
+    logo: wbLogo,
+    description: "Подключение, ручное получение данных и регламентные задания Wildberries.",
+  },
+  ozon: {
+    cardTitle: "Ozon",
+    title: "API Ozon",
+    route: ozonAdministrationRoute,
+    logo: ozonLogo,
+    description: "Подключение, ручное получение данных и регламентные задания Ozon.",
+  },
+  yandex: {
+    cardTitle: "Яндекс Маркет",
+    title: "API Яндекс Маркет",
+    route: yandexMarketAdministrationRoute,
+    logo: marketLogo,
+    description: "Подключение, ручное получение данных и регламентные задания Яндекс Маркета.",
+  },
+  lamoda: {
+    cardTitle: "Lamoda",
+    title: "API Lamoda",
+    route: lamodaAdministrationRoute,
+    logo: lamodaLogo,
+    description: "Подключение, ручное получение данных и регламентные задания Lamoda.",
+  },
+};
+export const marketplaceApiChildren = Object.values(marketplaceApiModules).map(({ route }) => route);
 export const legacyWbRoute = "/projects/mup-ros";
 
 export function moduleHref(module: Module, jobId?: string | null) {

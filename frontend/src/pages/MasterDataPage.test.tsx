@@ -726,7 +726,7 @@ describe("overview", () => {
     render(<MasterDataPage />);
     expect(await screen.findByText("отключена")).toBeVisible();
     for (const label of ["Последняя проверка:", "Следующая проверка:"]) {
-      expect(within(screen.getByText(label)).getByText("—")).toBeVisible();
+      expect(within(screen.getByText(label)).getByText("-")).toBeVisible();
     }
   });
 

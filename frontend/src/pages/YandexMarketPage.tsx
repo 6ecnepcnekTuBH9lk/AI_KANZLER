@@ -1,12 +1,12 @@
-import { yandexMarketAdministrationRoute } from "../config/modules";
+import { marketplaceApiModules } from "../config/modules";
 import { MarketplaceDiagnosticsPage, type DiagnosticsDefinition } from "./MarketplaceDiagnosticsPage";
 
 const definition: DiagnosticsDefinition = {
+  ...marketplaceApiModules.yandex,
   name: "Яндекс Маркета",
   connectionName: "Яндекс Маркету",
-  title: "API Яндекс Маркет",
-  route: yandexMarketAdministrationRoute,
   endpoint: "/api/yandex-market",
+  connector: "yandex",
   sourceLabels: {
     products: "Карточки товаров",
     prices: "Цены и скидки",
@@ -20,10 +20,11 @@ const definition: DiagnosticsDefinition = {
     services: "Стоимость услуг",
     payments: "Платежи",
     analytics: "Аналитика продаж",
+    boost: "Буст продаж",
     movement: "Движение товаров",
     turnover: "Оборачиваемость",
   },
-  dateSources: new Set(["orders", "orders_report", "returns", "services", "payments", "analytics", "movement"]),
+  dateSources: new Set(["orders", "orders_report", "returns", "services", "payments", "analytics", "movement", "boost"]),
   categoryLabels: {
     auth: "Общая авторизация",
     shops: "Кабинеты и магазины",
@@ -38,7 +39,8 @@ const definition: DiagnosticsDefinition = {
   },
   statusText: (configured) => configured ? "Ключ настроен" : "Ключ не обнаружен",
   showResponseCount: true,
-  sourceRows: 7,
+  sourceCategory: { stocks_seller: "stocks", stocks_market: "stocks", orders_report: "orders", realization: "finance",
+    services: "finance", payments: "finance", boost: "analytics", movement: "analytics", turnover: "analytics" },
   scopedDownloads: {
     supportedModels: {
       stocks_market: ["FBY", "LAAS"],

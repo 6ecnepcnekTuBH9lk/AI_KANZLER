@@ -15,9 +15,12 @@ LABELS = {
     "fbs": "Отправления FBS",
     "returns": "Возвраты",
     "finance": "Финансовые начисления",
+    "realization_daily": "Отчет о реализации за день",
+    "realization_postings": "Позаказный отчет о реализации",
     "analytics": "Аналитика продаж",
 }
-DATED = {"fbo", "fbs", "returns", "finance", "analytics"}
+ACTIVE_LABELS = {source: label for source, label in LABELS.items() if source not in {"stocks_ozon", "analytics"}}
+DATED = {"fbo", "fbs", "returns", "finance", "realization_daily", "realization_postings", "analytics"}
 VISIBILITY = {"visibility": "ALL"}
 METRICS = {"ordered_units": "шт.", "revenue": "валюта кабинета"}
 ANALYTICS_DIMENSIONS = ("sku",)
@@ -30,6 +33,7 @@ METHOD_GROUPS = {
     "fbs": ("fbs",),
     "returns": ("returns",),
     "finance": ("accruals", "accrual_types"),
+    "realization_postings": ("realization_numbers", "realization_posting", "report_info"),
     "analytics": ("analytics",),
 }
 MAX_RESIZES = 5
@@ -186,7 +190,7 @@ def check_ids(pages, expected, key, *, unique=True):
 
 
 def catalog_data(read, source, resize, trial):
-    limit = 10 if trial else SELLER_SKU_BATCH if source == "stocks_seller" else 100
+    limit = 10 if trial else SELLER_SKU_BATCH if source in {"stocks_ozon", "stocks_seller"} else 100
     seller_page_limit = 10 if trial else SELLER_PAGE_LIMIT
     seen_skus = set()
     stock_splits = [0]
@@ -231,7 +235,8 @@ def catalog_data(read, source, resize, trial):
             available = sorted(skus - seen_skus)
             if trial:
                 available = available[:limit]
-            for batch in batched(available, limit):
+            stock_batch = min(limit, 100) if source == "stocks_ozon" else limit
+            for batch in batched(available, stock_batch):
                 if source == "stocks_ozon":
                     yield from split_batch(
                         read,
@@ -334,11 +339,15 @@ def finance_pages(read, start, end, trial, max_pages):
 
 
 def analytics_pages(read, start, end, trial, resize):
+    yield from analytics_by_dimension(read, start, end, trial, resize, ANALYTICS_DIMENSIONS)
+
+
+def analytics_by_dimension(read, start, end, trial, resize, grouping):
     params = {
         "date_from": start.isoformat(),
         "date_to": end.isoformat(),
         "metrics": list(METRICS),
-        "dimension": list(ANALYTICS_DIMENSIONS),
+        "dimension": list(grouping),
         "filters": [],
         "limit": 10 if trial else 1000,
         "offset": 0,
@@ -352,14 +361,23 @@ def analytics_pages(read, start, end, trial, resize):
         current = set()
         for record in records:
             dimensions = rows(record, "dimensions")
-            if len(dimensions) != len(ANALYTICS_DIMENSIONS):
+            if len(dimensions) != len(grouping):
                 raise schema_error()
             sku = identifier(dimensions[0], "id").lstrip("0")
             if not sku:
                 raise schema_error()
-            if sku in seen or sku in current:
-                raise incomplete("Ozon вернул повторный SKU за выбранный период аналитики.")
-            current.add(sku)
+            key = (sku,)
+            if "day" in grouping:
+                try:
+                    day = date.fromisoformat(dimensions[1]["id"])
+                except (KeyError, TypeError, ValueError):
+                    raise schema_error() from None
+                if not start <= day <= end:
+                    raise schema_error()
+                key += (day,)
+            if key in seen or key in current:
+                raise incomplete("Ozon вернул повторную строку аналитики для одного SKU и периода.")
+            current.add(key)
         seen.update(current)
         terminal = len(records) < params["limit"]
         yield Page("analytics", params, response, records, terminal=terminal)
@@ -387,8 +405,24 @@ def pages(read, source, parameters, resize, max_pages):
             start = end
         if source == "finance":
             yield from finance_pages(read, start, end, trial, max_pages)
+        elif source == "realization_daily":
+            for day, _ in intervals(start, end, 1):
+                yield from one_page(
+                    read, source, {"year": day.year, "month": day.month, "day": day.day}, "rows"
+                )
         elif source == "analytics":
-            yield from analytics_pages(read, start, end, trial, resize)
+            grouping = (
+                (*ANALYTICS_DIMENSIONS, "day") if parameters.get("analytics_daily") else ANALYTICS_DIMENSIONS
+            )
+            if (
+                parameters.get("trigger") in {"automatic", "control"}
+                and not trial
+                and parameters.get("analytics_daily")
+            ):
+                for day, _ in intervals(start, end, 1):
+                    yield from analytics_by_dimension(read, day, day, False, resize, grouping)
+            else:
+                yield from analytics_by_dimension(read, start, end, trial, resize, grouping)
         elif source == "returns":
             record_ids = set()
             for first, last in intervals(start, end, 31):

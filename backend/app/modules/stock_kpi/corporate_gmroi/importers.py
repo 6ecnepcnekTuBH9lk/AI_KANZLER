@@ -6,13 +6,15 @@ from datetime import date
 from decimal import Decimal
 from itertools import product
 
+from app.shared.exchange import CORPORATE as FOLDER
 from app.shared.exchange import Exchange, ExchangeError, Snapshot
+from app.shared.source_paths import DEFAULT_FILES
 from app.shared.strict_json import finite_json, object_fields
 from pydantic import ValidationError
 
 from .models import CHANNELS, GROUPS, Export
 
-FOLDER, FILENAME = "GMROI_Корпоративный", "GMROI.json"
+FILENAME = DEFAULT_FILES[FOLDER]
 MONEY_TOLERANCE = Decimal("0.01")
 QUANTITY_TOLERANCE = Decimal("0.000001")
 
@@ -77,9 +79,9 @@ def parse(snapshot):
             object_pairs_hook=object_fields,
         )
     except (ValueError, RecursionError):
-        raise ExchangeError("invalid_json", "Файл GMROI.json не содержит корректный JSON UTF-8.") from None
+        raise ExchangeError("invalid_json", f"Файл {snapshot.name} не содержит корректный JSON UTF-8.") from None
     if isinstance(raw, dict) and type(raw.get("ВерсияСхемы")) is int and raw["ВерсияСхемы"] != 1:
-        _invalid("Версия схемы GMROI.json не поддерживается.", "schema_version")
+        _invalid(f"Версия схемы {snapshot.name} не поддерживается.", "schema_version")
     try:
         data = Export.model_validate(raw)
     except ValidationError as exc:
@@ -150,11 +152,7 @@ def validate(data):
 
 
 def read_snapshot(exchange: Exchange):
-    files = exchange.files(FOLDER, ".json")
-    name = next((item for item in files if item.casefold() == FILENAME.casefold()), None)
-    if not name:
-        _invalid("В папке обмена отсутствует GMROI.json.", "missing_file")
-    return exchange.read(FOLDER, name)
+    return exchange.read_json(FOLDER)
 
 
 def load(exchange: Exchange):

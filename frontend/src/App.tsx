@@ -34,7 +34,8 @@ import { modules, moduleHref, type ModuleId } from "./config/modules";
 import { HomePage } from "./pages/HomePage";
 import { HistoryPage } from "./pages/HistoryPage";
 import { ProjectsPage } from "./pages/ProjectsPage";
-import { lamodaAdministrationRoute, masterDataRoute, matchingRoute, legacyWbRoute, ozonAdministrationRoute, stockKpiRoute, wbAdministrationRoute, yandexMarketAdministrationRoute } from "./config/modules";
+import { lamodaAdministrationRoute, marketplaceApiRoute, masterDataRoute, matchingRoute, legacyWbRoute, ozonAdministrationRoute, stockKpiRoute, wbAdministrationRoute, yandexMarketAdministrationRoute } from "./config/modules";
+import { UpdateArchive } from "./pages/UpdateArchive";
 import { ConnectionSettingsCard } from "./pages/ConnectionSettings";
 
 const { Title, Text } = Typography;
@@ -62,7 +63,8 @@ function ResultTable({
   onSelect?: (r: DataRow) => void;
   sales?: boolean;
 }) {
-  const display = sales ? salesValue : format;
+  const display = (value: unknown, key: string) =>
+    sales && key !== "article" ? salesValue(value, key) : format(value, key);
   const columns = schema.map(([key, label], i) => ({
     title: sales ? salesText(label) : label,
     dataIndex: key,
@@ -300,7 +302,7 @@ export function Details({
               {
                 key: "comment",
                 label: "Комментарий",
-                children: row.comment || "—",
+                children: row.comment || "-",
               },
               {
                 key: "type",
@@ -338,7 +340,7 @@ export function Details({
                 children:
                   Object.entries(row.features.details || {})
                     .map(([key, value]) => `${key}: ${String(value)}`)
-                    .join("; ") || "—",
+                    .join("; ") || "-",
               },
               {
                 key: "missing",
@@ -346,12 +348,12 @@ export function Details({
                 children:
                   (row.missing_input || row.features.missing || []).join(
                     "; ",
-                  ) || "—",
+                  ) || "-",
               },
               {
                 key: "rules",
                 label: "Непроверенные правила",
-                children: (row.missing_rule || []).join("; ") || "—",
+                children: (row.missing_rule || []).join("; ") || "-",
               },
               {
                 key: "confirmation",
@@ -364,7 +366,7 @@ export function Details({
                 label: "Проверка исходного кода",
                 children: row.existing_verification
                   ? `${row.existing_verification.status}: ${row.existing_verification.reason || "см. основание решения"}`
-                  : "—",
+                  : "-",
               },
               {
                 key: "source",
@@ -511,7 +513,7 @@ export function Details({
               ["forecast", "Прогноз, ед."],
               ["forecast_st", "Прогноз реализации"],
               ["avg2", "Среднее за 2 недели, ед./нед."],
-              ["avg4", "Среднее за 3–4 недели, ед./нед."],
+              ["avg4", "Среднее за 3-4 недели, ед./нед."],
               ["pace", "Устойчивый темп, ед./нед."],
               ["required", "Требуемый темп, ед./нед."],
               ["season_pace_weeks", "Недель темпа внутри сезона"],
@@ -1102,6 +1104,7 @@ function SettingsPage() {
           !error && <Spin />
         )}
       </Card>
+      <UpdateArchive version={settings?.version} />
     </>
   );
 }
@@ -1163,6 +1166,8 @@ const WildberriesPage = lazy(() => import("./pages/WildberriesPage"));
 const OzonPage = lazy(() => import("./pages/OzonPage"));
 const MasterDataPage = lazy(() => import("./pages/MasterDataPage"));
 const ProductMatchingPage = lazy(() => import("./pages/ProductMatchingPage"));
+const MarketplaceAnalyticsPage = lazy(() => import("./pages/MarketplaceAnalyticsPage"));
+const MarketplaceApiPage = lazy(() => import("./pages/MarketplaceApiPage"));
 const LamodaPage = lazy(() => import("./pages/LamodaPage"));
 const YandexMarketPage = lazy(() => import("./pages/YandexMarketPage"));
 
@@ -1175,7 +1180,8 @@ export default function App() {
     }
   }, [requestedPath, jobId]);
   const activeModule = modules.find((module) => module.route === path);
-  const RunPage = runPages[activeModule?.id ?? "merchandise"];
+  const moduleId = activeModule?.id;
+  const RunPage = runPages[moduleId && moduleId !== "marketplace_analytics" ? moduleId : "merchandise"];
   const [lastJobs, setLastJobs] = useState<Partial<Record<ModuleId, string>>>(
     {},
   );
@@ -1205,6 +1211,8 @@ export default function App() {
           <HomePage lastJobs={lastJobs} />
         ) : path === stockKpiRoute ? (
           <StockKpiPage />
+        ) : moduleId === "marketplace_analytics" ? (
+          <MarketplaceAnalyticsPage />
         ) : activeModule ? (
           <RunPage
             key={activeModule.id}
@@ -1227,6 +1235,8 @@ export default function App() {
           />
         ) : path === "/projects" ? (
           <ProjectsPage />
+        ) : path === marketplaceApiRoute ? (
+          <MarketplaceApiPage />
         ) : path === wbAdministrationRoute ? (
           <WildberriesPage jobId={jobId} />
         ) : path === ozonAdministrationRoute ? (

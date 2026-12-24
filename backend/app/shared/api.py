@@ -2,8 +2,18 @@ from datetime import UTC
 from itertools import batched
 from pathlib import Path
 
-from app.shared.models import PRIVATE_JOB_MODULES, FileRecord, Job, RunRow
-from fastapi import APIRouter, HTTPException, Query, Request
+from app.shared.administration import same_origin
+from app.shared.journals import visible_jobs
+from app.shared.models import (
+    MARKETPLACE_ANALYTICS_MODULE,
+    MARKETPLACE_ANALYTICS_TITLE,
+    PRIVATE_JOB_MODULES,
+    FileRecord,
+    Job,
+    RunRow,
+)
+from app.shared.operation_removal import remove_operations
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import FileResponse
 from sqlalchemy import func, select
 
@@ -28,7 +38,7 @@ def job_payload(job, db, files_by_id=None):
     return {
         "id": job.id,
         "module": job.module,
-        "title": job.title,
+        "title": MARKETPLACE_ANALYTICS_TITLE if job.module == MARKETPLACE_ANALYTICS_MODULE else job.title,
         "status": job.status,
         "progress": job.progress,
         "message": job.message,
@@ -54,7 +64,7 @@ def require_job(db, job_id, module=None):
 
 @router.get("/history")
 def history(request: Request, offset: int = Query(0, ge=0), limit: int = Query(50, ge=1, le=500)):
-    return history_page(request, offset, limit, Job.module.not_in(PRIVATE_JOB_MODULES))
+    return history_page(request, offset, limit, visible_jobs("general"))
 
 
 def history_page(request, offset, limit, condition, *, serialize=job_payload):
@@ -73,9 +83,9 @@ def history_page(request, offset, limit, condition, *, serialize=job_payload):
         }
 
 
-@router.delete("/history")
+@router.delete("/history", dependencies=[Depends(same_origin)])
 def clear_history(request: Request):
-    return request.app.state.jobs.clear_history()
+    return remove_operations(request.app.state, "general")
 
 
 @router.get("/jobs/{identifier}")

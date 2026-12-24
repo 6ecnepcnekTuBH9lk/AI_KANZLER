@@ -29,12 +29,17 @@ except ModuleNotFoundError as error:
         raise
     EMBEDDED_SMB_CREDENTIALS = (None, None)
 
+DELIVERY = "GMROI_Поставки_Партии"
+COLLECTION = "GMROI_Коллекций"
+CORPORATE = "GMROI_Корпоративный"
+TIM = "TIM"
+AGED = "Aged_Stock"
 KPI_SOURCES = {
-    "GMROI_Поставки_Партии": None,
-    "GMROI_Коллекций": None,
-    "GMROI_Корпоративный": "GMROI.json",
-    "TIM": "TIM.json",
-    "Aged_Stock": "Aged_Stock.json",
+    DELIVERY: None,
+    COLLECTION: None,
+    CORPORATE: "GMROI.json",
+    TIM: "TIM.json",
+    AGED: "Aged_Stock.json",
 }
 REMOTE_PROBE_TIMEOUT = 12
 REMOTE_IO_TIMEOUT = 25
@@ -389,6 +394,9 @@ class Exchange:
     overrides: dict[str, str] = field(default_factory=dict, repr=False)
     override_loader: Callable[[], dict[str, str]] | None = field(default=None, repr=False)
 
+    folder: str | None = None
+    filename: str | None = None
+
     def snapshot(self):
         if self.override_loader is None:
             return self
@@ -440,12 +448,14 @@ class Exchange:
         return path.open("rb")
 
     def directory(self, module: str):
-        path = self._child(self._root_path(), module)
+        path = self._child(self._root_path(), module) if module else self._root_path()
         if self.direct_smb:
             self._stat(path)
         return path
 
     def files(self, module: str, extension: str) -> list[str]:
+        if self.folder is not None:
+            module = self.folder
         if self.startup_error:
             raise source_error(self.startup_error)
         if self.root is not None and is_unc(self.root):
@@ -470,7 +480,19 @@ class Exchange:
                 code = "missing_directory" if isinstance(error, FileNotFoundError) else "unavailable"
             raise source_error(code) from None
 
+    def read_json(self, module):
+        expected = self.filename or KPI_SOURCES[module]
+        names = self.files(module, ".json")
+        matches = [n for n in names if n.casefold() == expected.casefold()]
+        if not matches:
+            raise ExchangeError("missing_file", f"В папке обмена отсутствует {expected}.")
+        if len(matches) > 1 and expected not in matches:
+            raise ExchangeError("unsafe_path", "Найдено несколько файлов. Уточните регистр букв в имени.")
+        return self.read(module, expected if expected in matches else matches[0])
+
     def file_metadata(self, module: str, name: str):
+        if self.folder is not None:
+            module = self.folder
         if self.root is not None and is_unc(self.root):
             return _remote(
                 "metadata", self.root, module, name, timeout=REMOTE_IO_TIMEOUT, overrides=self.overrides
@@ -502,6 +524,8 @@ class Exchange:
             raise _source_failure("metadata", error) from error
 
     def copy_file(self, module: str, name: str, target: Path, expected, *, timeout=900):
+        if self.folder is not None:
+            module = self.folder
         if self.root is not None and is_unc(self.root):
             return _remote(
                 "copy_file",
@@ -549,6 +573,8 @@ class Exchange:
         return {"bytes": count, "sha256": digest.hexdigest()}
 
     def read(self, module: str, name: str) -> Snapshot:
+        if self.folder is not None:
+            module = self.folder
         if self.startup_error:
             raise source_error(self.startup_error)
         if self.root is not None and is_unc(self.root):

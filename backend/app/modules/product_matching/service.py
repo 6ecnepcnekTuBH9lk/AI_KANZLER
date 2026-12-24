@@ -51,7 +51,11 @@ class MatchingService:
             last = self.registry.last_check().get("checked")
             current = now()
             base = datetime.fromisoformat(last) if last else current
-            self.next_check = max(current, base + timedelta(seconds=CHECK_SECONDS))
+            latest = self.latest_job()
+            interrupted = latest and (latest.get("error") or {}).get("interrupted")
+            self.next_check = (
+                current if interrupted else max(current, base + timedelta(seconds=CHECK_SECONDS))
+            )
             self.thread = Thread(target=self.watch, name="product-matching", daemon=True)
             self.thread.start()
 
@@ -66,7 +70,7 @@ class MatchingService:
                 continue  # A manual check moved the deadline while the scheduler was waiting.
             try:
                 self.check("automatic")
-            except (OSError, sqlite3.Error) as exc:
+            except (OSError, sqlite3.Error, SQLAlchemyError) as exc:
                 log.warning("Could not record matching check (%s)", type(exc).__name__)
             if now() >= self.next_check:
                 self.next_check = now() + timedelta(seconds=CHECK_SECONDS)
@@ -134,7 +138,7 @@ class MatchingService:
             "summary": self.registry.summary(master_id, unavailable),
         }
 
-    def check(self, trigger="manual"):
+    def check(self, trigger="manual", *, inline_operation=None):
         guard = self.registry.acquire()
         if guard is None:
             return {"state": "busy"}
@@ -162,9 +166,52 @@ class MatchingService:
             ):
                 result = {"state": "unchanged"}
                 return result
-            signature = digest([VERSION, master["id"], sorted((k.key, v.digest) for k, v in sources.items())])
+            signature = digest(
+                [VERSION, master["id"], sorted((k.key, v.version) for k, v in sources.items())]
+            )
             identifier = uuid4().hex
-
+            if inline_operation:
+                # Run under the existing registry guard. Waiting on another job deadlocks a one-worker pool.
+                started = now()
+                with self.jobs.sessions.begin() as db:
+                    db.add(
+                        Job(
+                            id=identifier,
+                            module=PRODUCT_MATCHING_MODULE,
+                            title="Сопоставление номенклатуры",
+                            status="running",
+                            created_at=started,
+                            file_ids=[],
+                            options={
+                                "trigger": trigger,
+                                "_started_at": started.isoformat(),
+                                "inline": inline_operation,
+                            },
+                            message="Сопоставление при обновлении аналитики",
+                        )
+                    )
+                summary = None
+                try:
+                    summary = self.run(
+                        identifier,
+                        master["id"],
+                        signature,
+                        sources,
+                        perf_counter() - selection_started,
+                        [],
+                        {},
+                        None,
+                        lambda *_: None,
+                        self.jobs.sessions,
+                    )[0]
+                finally:
+                    with self.jobs.sessions.begin() as db:
+                        job = db.get(Job, identifier)
+                        job.status = "completed" if summary else "failed"
+                        job.finished_at, job.progress, job.result = now(), 100, summary
+                        job.message = summary["message"] if summary else "Не удалось выполнить сопоставление."
+                result = {"state": summary["outcome"], "unavailable": summary["unavailable"]}
+                return result
             job = self.jobs.submit(
                 PRODUCT_MATCHING_MODULE,
                 [],
@@ -205,7 +252,7 @@ class MatchingService:
         sources = {}
         for scope, source in discover(self.jobs.sessions, self.settings.data_dir).items():
             old_digest, old_received = applied.get(scope.key, ("", ""))
-            if source.digest == old_digest or catalog_time(source.received) >= catalog_time(old_received):
+            if source.matches(old_digest) or catalog_time(source.received) >= catalog_time(old_received):
                 sources[scope] = source
         previous = self.latest_job(finished=True) if latest and not latest["finished_at"] else latest
         unavailable = (applied.keys() - {scope.key for scope in sources}) | self.failed_scopes(previous)
@@ -256,7 +303,7 @@ class MatchingService:
             matched_at = perf_counter()
             progress(85, "Публикация решений и истории")
             selected = {scope: sources[scope] for scope in groups}
-            self.registry.publish(
+            breakdown = self.registry.publish(
                 selected, groups, decisions, valid, master, operation, fingerprint, failed, expected
             )
         end = perf_counter()
@@ -267,6 +314,7 @@ class MatchingService:
                 if not failed
                 else "Сопоставление завершено с ограничениями источников",
                 "variants": len(normalized),
+                "breakdown": breakdown,
                 "unavailable": failed,
                 "timings": {
                     "discover": selection_time,

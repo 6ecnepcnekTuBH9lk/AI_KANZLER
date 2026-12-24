@@ -2,6 +2,7 @@ import json
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
+from functools import partial
 from hashlib import sha256
 from time import monotonic, sleep
 from types import SimpleNamespace
@@ -14,8 +15,10 @@ from app.modules.lamoda_diagnostics import router as lamoda_router
 from app.shared.connection_settings import LamodaCredentials
 from app.shared.marketplaces.lamoda import client as transport
 from app.shared.marketplaces.lamoda.client import LamodaClient, LamodaError
-from app.shared.marketplaces.lamoda.sources import BASE, LABELS, bounds, pages
+from app.shared.marketplaces.lamoda.sources import ACTIVE_LABELS as LABELS
+from app.shared.marketplaces.lamoda.sources import BASE, bounds, pages
 from app.shared.marketplaces.wildberries.limits import ExportLimits
+from app.shared.models import LAMODA_DIAGNOSTIC_MODULE
 from fastapi.testclient import TestClient
 
 API = "/api/lamoda"
@@ -167,7 +170,10 @@ def configure(client, values=CREDENTIALS):
 def complete(client, endpoint, options=None):
     response = client.post(f"{API}/{endpoint}", json=options)
     assert response.status_code == 202, response.text
-    identifier = response.json()["id"]
+    return wait_for_result(client, response.json()["id"])
+
+
+def wait_for_result(client, identifier):
     deadline = monotonic() + 8
     while monotonic() < deadline:
         job = client.get(f"{API}/jobs/{identifier}").json()
@@ -176,6 +182,16 @@ def complete(client, endpoint, options=None):
             return identifier, job["result"]
         sleep(0.01)
     pytest.fail("Lamoda job did not finish")
+
+
+def complete_legacy_promotions(client):
+    # Reproduce an archived export with the mocked low-level collector, not through an enabled route.
+    state = client.app.state
+    credentials = {"fbo": state.connections.lamoda_credentials(create=True)["fbo"]}
+    runner = partial(lamoda_router.run, state.lamoda, credentials, storage=state.lamoda_storage)
+    identifier = state.jobs.submit(LAMODA_DIAGNOSTIC_MODULE, [],
+        {"kind": "download", "sources": ["promos"], "models": ["fbo"], "mode": "full"}, runner=runner)
+    return wait_for_result(client, identifier)
 
 
 def test_all_sources_history_and_shared_seller(settings, monkeypatch):
@@ -221,7 +237,7 @@ def test_all_sources_history_and_shared_seller(settings, monkeypatch):
                 "end": "2026-11-30",
             },
         )
-        assert result["outcome"] == "trial", result
+        assert result["outcome"] == "trial", [(row["source"], row.get("status"), row.get("diagnostic")) for row in result["sources"]]
         for row in result["sources"]:
             assert row["pages"] >= 1 and row["download"]
             data = client.get(f"{API}/jobs/{identifier}/data/{row['source']}")
@@ -251,7 +267,7 @@ def test_all_sources_history_and_shared_seller(settings, monkeypatch):
         assert any(path == "/v2/orders/ORDER-DETAIL/item-statuses" for _, path, _, _ in upstream.calls)
         assert any(path == "/v2/fbo/shipments/SUPPLY/items" for _, path, _, _ in upstream.calls)
         assert not any(path.startswith("/v2/fbs/shipments") for _, path, _, _ in upstream.calls)
-        assert any(path == "/v2/promotions/A/products" for _, path, _, _ in upstream.calls)
+        assert not any(path.startswith("/v2/promotions") for _, path, _, _ in upstream.calls)
         assert not any(path.endswith("/available-products") for _, path, _, _ in upstream.calls)
         assert client.get(f"/api/yandex-market/jobs/{identifier}").status_code == 404
         assert client.get(f"{API}/jobs/{identifier}/data/unknown").status_code == 404
@@ -396,7 +412,9 @@ def test_full_promotions_reads_active_finished_and_participating_products(settin
     monkeypatch.setattr("app.main.LamodaClient", lambda: LamodaClient(httpx.MockTransport(upstream)))
     with TestClient(create_app(settings)) as client:
         configure(client)
-        identifier, result = complete(client, "downloads", {"sources": ["promos"], "mode": "full"})
+        assert client.post(f"{API}/downloads", json={"sources": ["promos"], "mode": "full"}).status_code == 422
+        assert not upstream.calls
+        identifier, result = complete_legacy_promotions(client)
         assert result["outcome"] == "complete"
         pages = client.get(f"{API}/jobs/{identifier}/data/promos").json()
         assert pages[0]["response"]["promotions"][0]["promotionVariants"]
@@ -498,7 +516,7 @@ def test_promotions_pagination_before_details_and_partial_results(settings, monk
     monkeypatch.setattr("app.main.LamodaClient", lambda: LamodaClient(httpx.MockTransport(respond)))
     with TestClient(create_app(settings)) as client:
         configure(client, {k: v for k, v in CREDENTIALS.items() if "fbo" in k})
-        identifier, result = complete(client, "downloads", {"sources": ["promos"], "mode": "full"})
+        identifier, result = complete_legacy_promotions(client)
         if fault == "none":
             assert result["outcome"] == "complete"
             assert calls[:4] == [("false", 1), ("false", 2), ("false", 3), ("false", 4)]

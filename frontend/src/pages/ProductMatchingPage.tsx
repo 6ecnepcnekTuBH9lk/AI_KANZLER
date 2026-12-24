@@ -1,9 +1,11 @@
+import { useJournal, runTime } from "./Journal";
 import { useEffect, useState } from "react";
 import {
   Alert, Button, Card, Descriptions, Empty, Input, Modal, Select, Space, Table, Tabs, Typography,
 } from "antd";
 import type { ColumnsType } from "antd/es/table";
 import { api, type Job } from "../api";
+import { displaySeparators } from "../app/displayText";
 import { OperationStatusBar } from "../app/OperationStatusBar";
 import { PageHeader } from "../app/PageHeader";
 import { matchingTitle } from "../config/modules";
@@ -75,16 +77,16 @@ type Page<T> = { items: T[]; total: number };
 
 const noLabels: Labels = { statuses: {}, warnings: {}, methods: {} };
 const statusLabel = (record: Entry, labels: Labels) =>
-  record.available ? labels.statuses[record.decision.status] || "—" : "Отсутствует в актуальном каталоге";
+  record.available ? labels.statuses[record.decision.status] || "-" : "Отсутствует в актуальном каталоге";
 const scopeLabel = (scope: Scope) => [markets[scope.market], scope.model].filter(Boolean).join(" ");
 const cabinetLabel = (scope: Scope) =>
   scope.market === "ozon" || scope.market === "wb" ? "Кабинет продавца" : valueText(scope.account);
-const yesNo = (value?: boolean) => value === undefined ? "—" : value ? "Да" : "Нет";
+const yesNo = (value?: boolean) => value === undefined ? "-" : value ? "Да" : "Нет";
 const number = (value: number) => value.toLocaleString("ru-RU", { maximumFractionDigits: 2 });
 const setOptions = (values: Dict) => Object.entries(values).map(([value, label]) => ({ value, label }));
 
 function checkInterval(view?: Overview) {
-  if (!view) return "—";
+  if (!view) return "-";
   if (!view.automatic) return "отключена";
   const minutes = view.interval_seconds / 60;
   if (minutes === 1) return "каждую минуту";
@@ -115,6 +117,47 @@ function useResource<T>(path: string | null, refresh: number | string, poll = fa
   return state?.path === path ? state : undefined;
 }
 
+type Counts = { matched: number; unmatched: number; conflicts: number };
+type Run = {
+  id: string; status: string; started_at?: string; created_at?: string; finished_at?: string; trigger?: string;
+  variants?: number; outcome?: string; message?: string; breakdown?: (Scope & Counts)[];
+  unavailable?: (Scope & { reason: string })[];
+};
+
+function MatchingHistory({ revision }: { revision: string }) {
+  const [page, setPage] = useState(1);
+  const [nonce, setNonce] = useState(0);
+  const journal = useJournal<Run>("/api/journals/matching", "сопоставления номенклатуры", () => {
+    setPage(1);
+    setNonce(value => value + 1);
+  });
+  const response = useResource<{ items: Run[]; total: number }>(
+    root + "/history?limit=25&offset=" + (page - 1) * 25, revision + ":" + nonce,
+  );
+  const rows = response?.data?.items ?? [];
+  const total = (row: Run, field: keyof Counts) => row.breakdown?.length
+    ? number(row.breakdown.reduce((sum, scope) => sum + scope[field], 0)) : "-";
+  return <Card className="wb-history-card" title="История сопоставления номенклатуры" extra={journal.actions}>
+    {response?.error && <Alert type="error" title={userText(response.error)} />}
+    <Table<Run> className="matching-table" size="small" rowKey="id" loading={!response}
+      scroll={{ x: 1160 }} dataSource={rows} locale={{ emptyText: "Запусков пока нет" }}
+      pagination={{ current: page, pageSize: 25, total: response?.data?.total ?? 0, onChange: setPage, showSizeChanger: false }}
+      columns={[
+        { title: "Дата", render: (_, row) => dateValue(row.started_at ?? row.created_at ?? row.finished_at) },
+        { title: "Тип запуска", render: (_, row) => row.trigger === "manual" ? "Ручной" : row.trigger === "automatic" ? "Автоматический" : "-" },
+        { title: "Длительность", render: (_, row) => runTime(row.started_at, row.finished_at) },
+        { title: "Обработано", render: (_, row) => row.variants == null ? "-" : number(row.variants) },
+        { title: "Сопоставлено", render: (_, row) => total(row, "matched") },
+        { title: "Не сопоставлено", render: (_, row) => total(row, "unmatched") },
+        { title: "Конфликты", render: (_, row) => total(row, "conflicts") },
+        { title: "Результат", render: (_, row) => row.outcome === "partial" ? "С ограничениями" :
+          row.status === "completed" ? "Выполнено" : row.status === "failed" ? "Ошибка" :
+          row.status === "queued" ? "В очереди" : "Выполняется" },
+        journal.column(rows),
+      ]} />
+  </Card>;
+}
+
 function Summary({ view, reload }: { view?: Overview; reload: () => void }) {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -136,13 +179,13 @@ function Summary({ view, reload }: { view?: Overview; reload: () => void }) {
     <Space orientation="vertical" className="matching-stack" size="middle">
       <Card>
         <Space orientation="vertical">
-          <Typography.Text>Статус: <em>{view ? overviewStates[view.state] : "—"}</em></Typography.Text>
+          <Typography.Text>Статус: <em>{view ? overviewStates[view.state] : "-"}</em></Typography.Text>
           <Typography.Text>Последнее сопоставление: <em>{dateValue(view?.last)}</em></Typography.Text>
-          <Typography.Text>Справочник 1С: <em>{view?.master ? "активная версия от " + dateValue(view.master.formed_at) : view ? "активная версия отсутствует" : "—"}</em></Typography.Text>
+          <Typography.Text>Справочник 1С: <em>{view?.master ? "активная версия от " + dateValue(view.master.formed_at) : view ? "активная версия отсутствует" : "-"}</em></Typography.Text>
           <Typography.Text>Автопроверка: <em>{checkInterval(view)}</em></Typography.Text>
           <Typography.Text>Последняя проверка: <em>{dateValue(view?.last_check_at)}</em></Typography.Text>
           <Typography.Text>Следующая проверка: <em>{dateValue(view?.next_check_at)}</em></Typography.Text>
-          <Typography.Text>Источники каталогов: <em>{view ? marketOptions.map(({ label }) => label).filter((label) => sourceLabels.has(label)).join(", ") || "нет полных каталогов" : "—"}</em></Typography.Text>
+          <Typography.Text>Источники каталогов: <em>{view ? marketOptions.map(({ label }) => label).filter((label) => sourceLabels.has(label)).join(", ") || "нет полных каталогов" : "-"}</em></Typography.Text>
           <Button type="primary" loading={busy} disabled={!view || !!view.operation} onClick={() => void start()}>
             Проверить обновления
           </Button>
@@ -151,7 +194,7 @@ function Summary({ view, reload }: { view?: Overview; reload: () => void }) {
       {error && <Alert type="error" title={userText(error)} />}
       {view?.error && view.error !== error && <Alert type={view.state === "failed" ? "error" : "warning"} title={userText(view.error)} />}
       {notice && <Alert type="info" title={notice} />}
-      {view?.operation && <OperationStatusBar job={view.operation} formatMessage={userText} />}
+      {view?.operation && <OperationStatusBar timeZone="Europe/Moscow" job={view.operation} formatMessage={userText} />}
       {view?.summary.length ? (
         <Table<Stats> className="matching-table" size="small" rowKey="scope" dataSource={view.summary}
           pagination={false} scroll={{ x: 1150 }} columns={[
@@ -166,10 +209,11 @@ function Summary({ view, reload }: { view?: Overview; reload: () => void }) {
               .reduce((total, [, count]) => total + count, 0)) },
             { title: "Не сопоставлено", render: (_, row) => number(row.counts.not_found || 0) },
             { title: "Предупреждения", render: (_, row) => number(row.warnings) },
-            { title: "Покрытие, %", render: (_, row) => row.coverage === null ? "—" : number(row.coverage) },
+            { title: "Покрытие, %", render: (_, row) => row.coverage === null ? "-" : number(row.coverage) },
             { title: "Дата каталога", render: (_, row) => dateValue(row.received) },
           ]} />
       ) : <Empty description="Результатов сопоставления пока нет" />}
+      {view && <MatchingHistory revision={[view.last, view.operation?.id, view.last_check_at, view.state].join(":")} />}
     </Space>
   );
 }
@@ -226,7 +270,7 @@ function Products({ issues, view, refresh, open }: {
       { title: "Код 1С", width: 90, render: (_: unknown, row: Entry) => valueText(row.decision.target?.code) },
       { title: "Артикул 1С", width: 120, render: (_: unknown, row: Entry) => valueText(row.decision.target?.article) },
       { title: "Характеристика 1С", width: 135, render: (_: unknown, row: Entry) => valueText(row.decision.target?.size) },
-      { title: "Способ", width: 125, render: (_: unknown, row: Entry) => labels.methods[row.decision.method] || "—" },
+      { title: "Способ", width: 125, render: (_: unknown, row: Entry) => labels.methods[row.decision.method] || "-" },
     ]),
     { title: "Статус", width: 160, render: (_, row) => statusLabel(row, labels) },
   ];
@@ -287,6 +331,10 @@ function MappingDetail({ id, labels, sourceRevision, close, reload }: {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [revoke, setRevoke] = useState(false);
+  const journal = useJournal<History>(root + "/items/" + id + "/history", "решений по товару", () => {
+    setHistoryPage(1);
+    refresh(value => value + 1);
+  });
   const detailRevision = sourceRevision + ":" + version;
   const data = useResource<Entry>(root + "/items/" + id, detailRevision);
   const history = useResource<{ items: History[] }>(root + "/items/" + id + "/history?limit=26&offset=" + (historyPage - 1) * 25, detailRevision);
@@ -335,16 +383,16 @@ function MappingDetail({ id, labels, sourceRevision, close, reload }: {
               { label: "Размер", children: valueText(record.product.sizes) },
               { label: "Штрихкоды", children: valueText(record.product.barcodes) },
               ...Object.entries(record.product.identifiers).flatMap(([key, value]) =>
-                identifierLabels[key] && valueText(value) !== "—" ? [{ label: identifierLabels[key], children: valueText(value) }] : []),
+                identifierLabels[key] && valueText(value) !== "-" ? [{ label: identifierLabels[key], children: valueText(value) }] : []),
             ]} />
             <Descriptions title="Решение" bordered size="small" column={{ xs: 1, md: 2 }} items={[
               { label: "Статус", children: statusLabel(record, labels) },
-              { label: "Способ", children: labels.methods[decision.method] || "—" },
-              { label: "Товар 1С", children: target ? targetTitle(target) : "—" },
+              { label: "Способ", children: labels.methods[decision.method] || "-" },
+              { label: "Товар 1С", children: target ? targetTitle(target) : "-" },
               { label: "Бренд и коллекция", children: valueText([target?.brand, target?.collection]) },
               { label: "Штрихкоды 1С", children: valueText(target?.barcodes) },
               { label: "Упаковка", children: valueText(target?.package_labels) },
-              { label: "Пометка удаления", children: target ? yesNo(!!(target.deleted || target.characteristic_deleted)) : "—" },
+              { label: "Пометка удаления", children: target ? yesNo(!!(target.deleted || target.characteristic_deleted)) : "-" },
               { label: "Идентификация", children: yesNo(decision.identifiable) },
               { label: "Пересчет количества", children: yesNo(decision.quantity_valid) },
               { label: "Обновлено", children: dateValue(record.updated) },
@@ -379,6 +427,7 @@ function MappingDetail({ id, labels, sourceRevision, close, reload }: {
             </Button>}
             <div className="matching-detail-section">
             <Typography.Title level={5} className="matching-detail-title">История решений</Typography.Title>
+            {journal.actions}
             <Table<History> className="matching-table" size="small" rowKey="revision" pagination={false}
               scroll={{ x: 760 }} dataSource={events.slice(0, 25)} loading={!history}
               locale={{ emptyText: "История решений пока пуста" }} columns={[
@@ -392,7 +441,7 @@ function MappingDetail({ id, labels, sourceRevision, close, reload }: {
                         && (event.previous_target.item !== event.decision.target?.item
                           || event.previous_target.characteristic !== event.decision.target?.characteristic)
                         ? "Соответствие изменено"
-                        : labels.statuses[event.decision.status] || "—"}
+                        : labels.statuses[event.decision.status] || "-"}
                     {(event.valid_from || event.valid_until) && (
                       <div>Период применимости {dateValue(event.valid_from)} - {dateValue(event.valid_until)}</div>
                     )}
@@ -400,10 +449,11 @@ function MappingDetail({ id, labels, sourceRevision, close, reload }: {
                 ) },
                 { title: "Товар 1С", render: (_, event) => {
                   const value = event.decision.target || event.previous_target;
-                  if (!value) return "—";
+                  if (!value) return "-";
                   return event.decision.target ? targetTitle(value) : "Предыдущий вариант - " + targetTitle(value);
                 } },
-                { title: "Комментарий", width: 190, render: (_, event) => valueText(event.reason) },
+                { title: "Комментарий", width: 190, render: (_, event) => displaySeparators(valueText(event.reason)) },
+                journal.column(events.slice(0, 25)),
               ]} />
             {history?.error && <Alert title={userText(history.error)} type="error" />}
             {(historyPage > 1 || events.length > 25) && (

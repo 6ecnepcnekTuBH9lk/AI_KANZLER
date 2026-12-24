@@ -77,6 +77,7 @@ class Settings:
     ozon_limits: ExportLimits = field(default_factory=ExportLimits)
     ozon_seller_seconds: int = 240 * 60
     ozon_analytics_seconds: int = 120 * 60
+    marketplace_retention_enabled: bool = False
     yandex_market_diagnostics: bool = False
     yandex_market_key: str = field(default="", repr=False)
     yandex_market_limits: ExportLimits = field(default_factory=ExportLimits)
@@ -131,6 +132,7 @@ class Settings:
             ozon_limits=ExportLimits.from_env(os.getenv, prefix="KANZLER_OZON_"),
             ozon_seller_seconds=ozon_minutes("KANZLER_OZON_SELLER_MAX_MINUTES", 240),
             ozon_analytics_seconds=ozon_minutes("KANZLER_OZON_ANALYTICS_MAX_MINUTES", 120),
+            marketplace_retention_enabled=os.getenv("KANZLER_MARKETPLACE_RETENTION", "0") == "1",
             yandex_market_diagnostics=os.getenv("KANZLER_YANDEX_MARKET_DIAGNOSTICS", "1").strip() == "1",
             yandex_market_key=runtime_secret("KANZLER_YANDEX_MARKET_API_KEY"),
             yandex_market_limits=ExportLimits.from_env(os.getenv, prefix="KANZLER_YANDEX_MARKET_"),

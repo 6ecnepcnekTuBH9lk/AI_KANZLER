@@ -1,3 +1,5 @@
+import { displayMessage } from "./app/displayText";
+
 export type DataRow = Record<string, any>;
 export type Job = {
   id: string;
@@ -13,6 +15,7 @@ export type Job = {
     | "corporate_gmroi"
     | "inventory_months"
     | "product_matching"
+    | "marketplace_analytics"
     | "aged_stock";
   title: string;
   status: "queued" | "running" | "awaiting_review" | "completed" | "failed";
@@ -29,9 +32,8 @@ export async function api<T>(url: string, options?: RequestInit): Promise<T> {
   const response = await fetch(url, options);
   if (!response.ok) {
     const data = await response.json().catch(() => ({}));
-    throw new Error(
-      data.message || data.detail || `Ошибка запроса (${response.status})`,
-    );
+    const message = data.message || data.detail || `Ошибка запроса (${response.status})`;
+    throw new Error(typeof message === "string" ? displayMessage(message) : message);
   }
   return response.json();
 }
@@ -64,7 +66,7 @@ export async function allRows<T = DataRow>(
   return rows;
 }
 export function format(value: unknown, key = ""): string {
-  if (value === null || value === undefined || value === "") return "—";
+  if (value === null || value === undefined || value === "") return "-";
   if (typeof value === "boolean") return value ? "Да" : "Нет";
   if (typeof value === "number")
     return new Intl.NumberFormat("ru-RU", {

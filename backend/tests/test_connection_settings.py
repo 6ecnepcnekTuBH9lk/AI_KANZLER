@@ -161,3 +161,59 @@ def wait_for_job(client, job_id):
             return job
         sleep(0.02)
     pytest.fail("Задание не завершилось")
+
+
+def test_source_paths_migration_and_smb_snapshot(settings, tmp_path, monkeypatch):
+    settings = replace(settings, exchange_dir=tmp_path, master_exchange_dir=tmp_path / "separate")
+    url = "/api/settings/source-paths"
+    with TestClient(create_app(settings)) as client:
+        assert client.get(url, headers={"Origin": "http://another.invalid"}).status_code == 403
+        paths = client.get(url).json()
+        assert paths["root"] == str(tmp_path)
+        assert paths["Номенклатура"] == str(tmp_path / "separate" / "Номенклатура" / "Номенклатура.json")
+        assert client.patch(URL, json=VALUES).is_success
+        custom = r"\\host\share\запас\Показатель.json"
+        assert client.patch(URL, json={"paths": {"TIM": custom}}).is_success
+        assert (
+            client.patch(URL, json={"paths": {"TIM": "https://user:bad@host/path.json"}}).status_code == 422
+        )
+        assert client.patch(URL, json={"paths": {"secret": "foo.json"}}).status_code == 422
+    calls = []
+
+    def remote(operation, root, *args, **kwargs):
+        calls.append((operation, root, args, kwargs["overrides"]))
+        if operation == "files":
+            return {"files": ["Показатель.json"]}, b""
+        return {"modified_ns": 100}, b"{}"
+
+    with TestClient(create_app(replace(settings, exchange_dir=None))) as client:
+        monkeypatch.setattr(exchange, "_remote", remote)
+        assert client.get(url).json() == {**paths, "TIM": custom}
+        assert all(value not in client.get(url).text for value in VALUES.values())
+        assert client.app.state.connections.source("TIM").read_json("TIM").raw == b"{}"
+        assert calls[1][0] == "read"
+        assert calls[1][1].rstrip("\\") == r"\\host\share"
+        assert calls[1][2][:2] == ("запас", "Показатель.json")
+        assert calls[1][3] == {k: v for k, v in VALUES.items() if k.startswith("smb_")}
+
+
+def test_all_exchange_inputs_resolve_custom_locations(settings, tmp_path):
+    from app.shared.source_paths import DEFAULT_FILES
+
+    root = tmp_path / "exchanges"
+    root.mkdir()
+    paths = {"root": str(root)}
+    for key, filename in DEFAULT_FILES.items():
+        directory = root / ("new-" + key)
+        directory.mkdir()
+        name = directory / "different.json"
+        name.write_bytes(key.encode())
+        paths[key] = str((name if filename else directory).relative_to(root))
+    with TestClient(create_app(settings)) as client:
+        assert client.patch(URL, json={"paths": paths}).is_success
+        assert client.get("/api/settings/source-paths").json().items() >= paths.items()
+        for key, filename in DEFAULT_FILES.items():
+            source = client.app.state.connections.source(key)
+            assert source.files(key, ".json") == ["different.json"]
+            file = source.read_json(key) if filename else source.read(key, "different.json")
+            assert file.raw == key.encode()

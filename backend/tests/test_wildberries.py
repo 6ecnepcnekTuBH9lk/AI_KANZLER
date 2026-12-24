@@ -14,7 +14,6 @@ from zipfile import ZipFile
 import httpx
 import pytest
 from app.core.config import Settings
-from app.core.jobs import remove_wildberries_results
 from app.main import create_app
 from app.modules.wildberries_diagnostics import service
 from app.modules.wildberries_diagnostics.router import DownloadRequest
@@ -782,7 +781,10 @@ def test_internal_package_excludes_marketplace_environment(monkeypatch, tmp_path
         "data/platform.sqlite",
         "test-results/market-data-audit/notes.md",
     }
-    for name in {*package_release.RELEASE_FILES, *sources, *excluded}:
+    kit = package_release.kit
+    sources.update(kit.REQUIRED | {kit.HISTORY})
+    excluded.add("backend/app/shared/_corporate_smb.py")
+    for name in {*sources, *excluded}:
         path = root / name
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text("placeholder", encoding="utf-8")
@@ -793,8 +795,9 @@ def test_internal_package_excludes_marketplace_environment(monkeypatch, tmp_path
         "KANZLER_SMB_PASSWORD=synthetic-credential\n",
         encoding="utf-8",
     )
-    replies = {"ls-files": "\0".join((*sources, *excluded)), "rev-parse": "1234567", "status": ""}
-    monkeypatch.setattr(package_release, "git", lambda _root, action, *_: replies[action])
+    (root / "frontend/package.json").write_text('{"version":"0.1.0"}', encoding="utf-8")
+    monkeypatch.setattr(kit, "HISTORY_DIGEST", kit.digest(b"placeholder"))
+    (root / kit.LIST).write_bytes(kit.build_list({name: (root / name).read_bytes() for name in sources}))
     archive = package_release.build_archive(root, tmp_path / "output")
     with ZipFile(archive) as release:
         assert sources <= set(release.namelist())
@@ -804,6 +807,8 @@ def test_internal_package_excludes_marketplace_environment(monkeypatch, tmp_path
                 secret not in release.read(name)
                 for secret in (
                     PLACEHOLDER.encode(),
+                    b"synthetic-credential",
+                    b"synthetic-user",
                     b"9182736450918273",
                     b"synthetic-ozon-secret",
                     b"synthetic-market-secret",
@@ -1014,12 +1019,14 @@ def test_delete_selected_keeps_other_jobs_and_reports_skips(history_client, tmp_
         (folder / "manifest.json").write_text("{}", encoding="utf-8")
         paths[identifier] = folder
 
-    def remove(data_dir, identifier):
-        if identifier == blocked:
-            raise PermissionError("locked")
-        remove_wildberries_results(data_dir, identifier)
+    rename = Path.rename
 
-    monkeypatch.setattr("app.core.jobs.remove_wildberries_results", remove)
+    def remove(path, target):
+        if path == paths[blocked]:
+            raise PermissionError("locked")
+        return rename(path, target)
+
+    monkeypatch.setattr(Path, "rename", remove)
     url = "/api/wildberries/history/selection"
     ids = [completed, blocked, running, business, uid(), completed]
     assert set(client.post(url, json={"ids": ids}).json()["ids"]) == {completed, blocked}
@@ -1113,13 +1120,13 @@ def test_clear_wildberries_history_partial_and_retry(history_client, monkeypatch
     outside = tmp_path / "outside"
     outside.mkdir()
 
-    def locked(path):
+    def locked(path, target):
         assert path == directory
         raise PermissionError("fixture file is in use")
 
     base = "/api/wildberries/history"
     with monkeypatch.context() as patch:
-        patch.setattr("app.core.jobs.rmtree", locked)
+        patch.setattr(Path, "rename", locked)
         response = client.delete(base).json()
     assert response["deleted_ids"] == [finished] and response["failed"] == 2
     assert {row["id"] for row in client.get(base).json()["items"]} == {blocked, malformed}

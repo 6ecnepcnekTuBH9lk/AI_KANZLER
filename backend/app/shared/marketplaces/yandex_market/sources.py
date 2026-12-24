@@ -13,6 +13,7 @@ LABELS = {
     "services": "Стоимость услуг",
     "payments": "Платежи",
     "analytics": "Аналитика продаж",
+    "boost": "Буст продаж",
     "movement": "Движение товаров",
     "turnover": "Оборачиваемость",
 }
@@ -24,10 +25,11 @@ REPORTS = {
     "services": ("united-marketplace-services", 120),
     "payments": ("united-netting", 120),
     "analytics": ("shows-sales", 600),
+    "boost": ("boost-consolidated", 120),
     "movement": ("goods-movement", 120),
     "turnover": ("goods-turnover", 120),
 }
-DATED = {"orders", "orders_report", "returns", "services", "payments", "analytics", "movement"}
+DATED = {"orders", "orders_report", "returns", "services", "payments", "analytics", "movement", "boost"}
 FBY = {"stocks_market", "movement", "turnover"}
 SELLER = {"FBS", "DBS", "EXPRESS"}
 BUSINESS_CATALOG = {"products", "prices", "promos"}
@@ -71,7 +73,11 @@ def intervals(period, days):
 
 def report_requests(source, shops, options):
     period = period_for(source, options)
-    if source in CAMPAIGN_REPORTS:
+    if source == "boost":
+        for business in businesses(shops):
+            for start, end in intervals(period, 7):
+                yield {"businessId": business, "dateFrom": start, "dateTo": end}
+    elif source in CAMPAIGN_REPORTS:
         for shop in shops:
             base = {"campaignId": shop["campaign_id"]}
             if source == "stocks_market":

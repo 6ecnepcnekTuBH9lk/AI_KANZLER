@@ -8,7 +8,7 @@ from fastapi.encoders import jsonable_encoder
 from fastapi.responses import FileResponse
 
 from .analytics import analyze, defaults, sort_key
-from .importers import discover
+from .importers import MODULE_FOLDER, discover
 from .models import ReportRequest, Selection
 from .operations import MODULE, PREFIX, request_bundle
 from .service import read_snapshots
@@ -17,7 +17,7 @@ router = APIRouter(prefix=PREFIX)
 
 
 def load(request):
-    return discover(request.app.state.exchange.snapshot())
+    return discover(request.app.state.connections.source(MODULE_FOLDER, request.app.state.settings.max_upload_bytes))
 
 
 @router.get("/collections")

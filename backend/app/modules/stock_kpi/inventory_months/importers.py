@@ -3,7 +3,9 @@ from collections import defaultdict
 from dataclasses import dataclass
 from decimal import ROUND_HALF_UP, Decimal
 
+from app.shared.exchange import TIM as FOLDER
 from app.shared.exchange import Exchange, ExchangeError, Snapshot
+from app.shared.source_paths import DEFAULT_FILES
 from app.shared.strict_json import finite_json, object_fields
 from pydantic import ValidationError
 
@@ -12,7 +14,7 @@ from ..corporate_gmroi.models import GROUPS
 from . import models
 from .models import CHANNELS, PERIODS, Export, GoalSettings, LegacyExport
 
-FOLDER, FILENAME = "TIM", "TIM.json"
+FILENAME = DEFAULT_FILES[FOLDER]
 
 
 @dataclass(frozen=True)
@@ -77,10 +79,10 @@ def parse(snapshot, *, live=False):
             object_pairs_hook=object_fields,
         )
     except (ValueError, RecursionError):
-        raise ExchangeError("invalid_json", "Файл TIM.json поврежден или не является JSON UTF-8.") from None
+        raise ExchangeError("invalid_json", f"Файл {snapshot.name} поврежден или не является JSON UTF-8.") from None
     version = obj.get("ВерсияСхемы") if isinstance(obj, dict) else None
     if type(version) is int and version not in (1, 2):
-        invalid("Версия схемы TIM.json не поддерживается.", "schema_version")
+        invalid(f"Версия схемы {snapshot.name} не поддерживается.", "schema_version")
     if type(version) is int and version == 1 and live:
         invalid("Для нового анализа нужна выгрузка TIM версии 2.", "schema_version")
     try:
@@ -145,10 +147,7 @@ def parse(snapshot, *, live=False):
 
 
 def read_snapshot(exchange: Exchange):
-    name = next((n for n in exchange.files(FOLDER, ".json") if n.casefold() == FILENAME.casefold()), None)
-    if name is None:
-        invalid("В папке обмена отсутствует TIM.json.", "missing_file")
-    return exchange.read(FOLDER, name)
+    return exchange.read_json(FOLDER)
 
 
 def load(exchange: Exchange):

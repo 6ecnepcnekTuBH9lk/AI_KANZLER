@@ -1,6 +1,8 @@
-import { stockKpiRoute } from "../config/modules";
+import { moduleHref, modules } from "../config/modules";
 import { CorporateGmroiResults } from "./CorporateGmroiResults";
 import { StockPeriodPage } from "./StockPeriodPage";
+
+const definition = modules.find(({ id }) => id === "corporate_gmroi")!;
 
 export function CorporateGmroiPage({ jobId }: { jobId: string | null }) {
   return (
@@ -9,10 +11,9 @@ export function CorporateGmroiPage({ jobId }: { jobId: string | null }) {
       config={{
         module: "corporate_gmroi",
         endpoint: "/api/stock-kpi/corporate-gmroi",
-        route: "#" + stockKpiRoute + "/corporate_gmroi",
-        title: "Корпоративный GMROI",
-        description:
-          "Динамика эффективности запаса компании и товарных групп за скользящие 12 месяцев.",
+        route: moduleHref(definition),
+        title: definition.title,
+        description: definition.description,
         historyError: "Операция корпоративного GMROI не найдена.",
         Results: CorporateGmroiResults,
       }}

@@ -1,11 +1,12 @@
-import { lamodaAdministrationRoute } from "../config/modules";
+import { marketplaceApiModules } from "../config/modules";
 import { MarketplaceDiagnosticsPage, type DiagnosticsDefinition } from "./MarketplaceDiagnosticsPage";
 
 const definition: DiagnosticsDefinition = {
+  ...marketplaceApiModules.lamoda,
   name: "Lamoda",
-  title: "API Lamoda",
-  route: lamodaAdministrationRoute,
   endpoint: "/api/lamoda",
+  connector: "lamoda",
+  retiredSources: new Set(["promos"]),
   sourceLabels: {
     products: "Карточки товаров",
     dictionaries: "Справочники и характеристики товаров",
@@ -29,21 +30,7 @@ const definition: DiagnosticsDefinition = {
   categoryLabels: {},
   statusText: (configured) => configured ? "Реквизиты настроены" : "Реквизиты не обнаружены",
   showResponseCount: true,
-  sourceRows: 7,
-  supplementarySources: new Set(["fbs_warehouses", "fbs_transport", "fbs_pickups"]),
-  modelDownloads: {
-    dictionaries: [],
-    stocks_market: ["fbo"],
-    stocks_seller: ["fbs"],
-    stock_summary: ["fbo"],
-    blocked_stocks: ["fbo"],
-    returns: ["fbs"],
-    fbo_shipments: ["fbo"],
-    fbs_shipments: [],
-    fbs_warehouses: ["fbs"],
-    fbs_transport: ["fbs"],
-    fbs_pickups: ["fbs"],
-  },
+  modelDownloads: true,
 };
 
 export default function LamodaPage({ jobId }: { jobId: string | null }) {

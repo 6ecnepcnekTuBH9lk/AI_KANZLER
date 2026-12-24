@@ -4,13 +4,13 @@ from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal, DecimalException
 
+from app.shared.exchange import COLLECTION as MODULE_FOLDER
 from app.shared.exchange import Exchange, ExchangeError, Snapshot
 from app.shared.strict_json import finite_json, object_fields
 from pydantic import ValidationError
 
 from .models import CHANNELS, GROUPS, Export
 
-MODULE_FOLDER = "GMROI_Коллекций"
 MONEY_TOLERANCE = Decimal("0.01")
 UNIT_TOLERANCE = Decimal("0.000001")
 

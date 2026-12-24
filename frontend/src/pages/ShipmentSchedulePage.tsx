@@ -13,6 +13,7 @@ import {
   Tag,
 } from "antd";
 import { allRows, api, format, isRunning, type Job } from "../api";
+import { displaySeparators } from "../app/displayText";
 import { ModuleEmptyState, vedEmptyMessage } from "../app/ModuleEmptyState";
 import { OperationStatusBar } from "../app/OperationStatusBar";
 import { PageHeader } from "../app/PageHeader";
@@ -196,12 +197,12 @@ function PreviewDecisions({
             {
               key: "order",
               label: "Заказ поставщику",
-              children: files[1]?.name ?? "—",
+              children: files[1]?.name ?? "-",
             },
             {
               key: "registry",
               label: "Список поставщиков",
-              children: files[2]?.name ?? "—",
+              children: files[2]?.name ?? "-",
             },
             {
               key: "supplier",
@@ -262,7 +263,7 @@ function PreviewDecisions({
                   }
                 />
               ) : (
-                "—"
+                "-"
               ),
             },
           ]}
@@ -355,7 +356,7 @@ function PreviewDecisions({
                     issue.sheet,
                     issue.row,
                     issue.article,
-                    issue.message.replace(" · New Quantity:", " - New Quantity:"),
+                    displaySeparators(issue.message),
                   ]
                     .filter(Boolean)
                     .join(" - ")}
@@ -364,7 +365,7 @@ function PreviewDecisions({
                       Object.keys(issue.options).length > 0 && (
                         <Select
                           className="shipment-choice"
-                          aria-label={issue.message}
+                          aria-label={displaySeparators(issue.message)}
                           placeholder="Выберите решение"
                           value={decisions.answers[issue.id] || undefined}
                           disabled={disabled}
@@ -380,7 +381,7 @@ function PreviewDecisions({
                     ) : (
                       <Input
                         className="shipment-choice"
-                        aria-label={issue.message}
+                        aria-label={displaySeparators(issue.message)}
                         value={decisions.answers[issue.id] ?? ""}
                         disabled={disabled}
                         onChange={(event) =>
@@ -428,7 +429,7 @@ function RowDetails({
       />
       {row.warnings.map((warning) => (
         <p key={warning} className="muted">
-          {warning}
+          {displaySeparators(warning)}
         </p>
       ))}
       {row.candidates.map((option) => (
@@ -605,7 +606,7 @@ function TransferTable({
             title: "Цена",
             width: 100,
             render: (_, row) =>
-              row.price == null ? "—" : `${row.price} ${row.currency ?? ""}`,
+              row.price == null ? "-" : `${row.price} ${row.currency ?? ""}`,
           },
           {
             title: "Дата отгрузки",
@@ -617,7 +618,7 @@ function TransferTable({
           {
             title: "Строка графика",
             width: 105,
-            render: (_, row) => row.schedule_row ?? "—",
+            render: (_, row) => row.schedule_row ?? "-",
           },
           {
             title: "Действие",
@@ -661,7 +662,7 @@ function TransferTable({
               ) : row.warnings.length ? (
                 <Tag>Предупреждения - {row.warnings.length}</Tag>
               ) : (
-                "—"
+                "-"
               ),
           },
         ]}

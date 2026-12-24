@@ -2,29 +2,37 @@
 
 import logging
 import sqlite3
-from datetime import timedelta
+from datetime import datetime, timedelta
 from functools import partial
+from hashlib import sha256
 from shutil import disk_usage
 from threading import Event, Thread
 from time import perf_counter, sleep
 from uuid import UUID, uuid4
 
 from app.core.exceptions import BusinessError
-from app.shared.exchange import Exchange, ExchangeError
+from app.shared.exchange import ExchangeError
+from app.shared.export_names import MOSCOW
 from app.shared.models import MASTER_DATA_MODULE as MODULE
 from app.shared.models import Job, now
+from app.shared.source_paths import MASTER as DIRECTORY
+from app.shared.source_paths import MASTER_FILE as FILENAME
 from sqlalchemy import select
+from sqlalchemy.exc import SQLAlchemyError
 
 from .importer import build, guid
 from .metrics import peak_working_set
 from .store import Store
 from .stream import InvalidSnapshot
 
-DIRECTORY = "Номенклатура"
-FILENAME = "Номенклатура.json"
 CHECK_SECONDS = 15 * 60
 MAX_BYTES = 8 * 1024**3
 log = logging.getLogger(__name__)
+
+
+def exchange_time(value):
+    parsed = datetime.fromisoformat(value)
+    return parsed.astimezone(MOSCOW) if parsed.tzinfo else parsed.replace(tzinfo=MOSCOW)
 
 
 def result(outcome, message, **values):
@@ -62,9 +70,7 @@ class MasterService:
     def __init__(self, settings, jobs, connections):
         self.settings, self.jobs = settings, jobs
         self.store = Store(settings.data_dir / "master_data")
-        self.source = Exchange(
-            settings.master_exchange_dir, MAX_BYTES, override_loader=connections.smb_overrides
-        )
+        self.connections = connections
         self.stop = Event()
         self.worker = None
 
@@ -73,6 +79,13 @@ class MasterService:
         if lock is not None:
             try:
                 self.recover()
+                # A legacy metadata fingerprint had no location. Bind it once under the import guard.
+                state = self.store.state()
+                for key in ("handled_identity", "rejected_identity"):
+                    previous = state.get(key)
+                    if isinstance(previous, list) and len(previous) == 6:
+                        exchange = self.connections.source(DIRECTORY, MAX_BYTES)
+                        self.store.update(**{key: self.fingerprint(exchange, previous)})
             finally:
                 lock.close()
         if self.settings.master_auto:
@@ -88,7 +101,7 @@ class MasterService:
         while not self.stop.is_set():
             try:
                 self.check("automatic")
-            except (OSError, RuntimeError, sqlite3.Error, BusinessError) as error:
+            except (OSError, RuntimeError, sqlite3.Error, SQLAlchemyError, BusinessError) as error:
                 log.warning("Master data check failed (%s)", type(error).__name__)
             self.stop.wait(CHECK_SECONDS)
 
@@ -112,6 +125,28 @@ class MasterService:
                 .limit(1)
             )
 
+    @staticmethod
+    def fingerprint(exchange, identity):
+        location = (str(exchange.root), exchange.folder, exchange.filename)
+        return [*identity, sha256(repr(location).encode()).hexdigest()]
+
+    def record_check(self, trigger, checked, outcome, message):
+        with self.jobs.sessions.begin() as db:
+            db.add(
+                Job(
+                    module=MODULE,
+                    title="Справочник номенклатуры 1С",
+                    file_ids=[],
+                    options={"trigger": trigger, "action": "check", "_started_at": checked.isoformat()},
+                    status="failed" if outcome == "failed" else "completed",
+                    progress=100,
+                    created_at=checked,
+                    finished_at=now(),
+                    message=message,
+                    result={"outcome": outcome, "message": message},
+                )
+            )
+
     def check(self, trigger):
         lock = self.store.acquire()
         if lock is None:
@@ -129,25 +164,33 @@ class MasterService:
                 if self.settings.master_auto
                 else None,
             )
-            exchange = self.source.snapshot()
+            exchange = self.connections.source(DIRECTORY, MAX_BYTES)
             try:
-                identity = exchange.file_metadata(DIRECTORY, FILENAME)
+                identity = exchange.file_metadata(DIRECTORY, exchange.filename or FILENAME)
             except ExchangeError as error:
                 self.store.update(
                     source_status=error.code, check_status="unavailable", check_message=error.message
                 )
+                self.record_check(trigger, checked, "failed", error.message)
                 return {"state": "unavailable", "message": error.message}
             state = self.store.state()
-            if identity == state.get("handled_identity"):
+            fingerprint = self.fingerprint(exchange, identity)
+            if fingerprint == state.get("handled_identity"):
                 if state.get("check_status") not in {"review", "failed", "rolled_back"}:
                     self.store.update(source_status="available", check_status="unchanged", check_message=None)
+                if trigger == "manual":
+                    self.record_check(trigger, checked, "unchanged", "Новая выгрузка не обнаружена.")
                 return {"state": self.store.state().get("check_status")}
-            if identity == state.get("rejected_identity"):
+            if fingerprint == state.get("rejected_identity"):
                 self.store.update(
                     source_status="available",
                     check_status="failed",
                     check_message=state.get("rejected_message"),
                 )
+                if trigger == "manual":
+                    self.record_check(
+                        trigger, checked, "failed", state.get("rejected_message") or "Ошибка выгрузки."
+                    )
                 return {"state": "failed", "message": state.get("rejected_message")}
             self.store.update(source_status="available", check_status="detected", check_message=None)
             identifier = uuid4().hex
@@ -190,7 +233,7 @@ class MasterService:
             self.store.update(check_status="importing")
             progress(2, "Проверка готовности источника.")
             sleep(0.15)
-            if exchange.file_metadata(DIRECTORY, FILENAME) != identity:
+            if exchange.file_metadata(DIRECTORY, exchange.filename or FILENAME) != identity:
                 raise ExchangeError("unstable_file", "Источник меняется. Проверка будет повторена.")
             if not 0 < identity[2] <= MAX_BYTES:
                 raise InvalidSnapshot("Размер файла вне допустимого диапазона.")
@@ -199,7 +242,7 @@ class MasterService:
             self.space(identity[2] + max(reserve, (active or {}).get("sqlite_bytes", 0)))
             progress(8, "Копирование готового снимка 1С.")
             begin = perf_counter()
-            signature = exchange.copy_file(DIRECTORY, FILENAME, copied, identity)
+            signature = exchange.copy_file(DIRECTORY, exchange.filename or FILENAME, copied, identity)
             copying = round(perf_counter() - begin, 3)
             progress(25, "Чтение метаданных и потоковый импорт.")
             metadata, summary = build(copied, staging, progress, sample_files, signature)
@@ -210,8 +253,19 @@ class MasterService:
                 if existing["sha256"] != signature["sha256"]:
                     raise InvalidSnapshot("Один идентификатор выгрузки соответствует разным SHA-256.")
                 state = "review" if existing["status"] == "pending_review" else "unchanged"
-                self.store.update(handled_identity=identity, check_status=state, check_message=None)
+                self.store.update(
+                    handled_identity=self.fingerprint(exchange, identity),
+                    check_status=state,
+                    check_message=None,
+                )
                 return result("unchanged", "Этот снимок уже обработан.", version=existing["id"])
+            formed = exchange_time(metadata["metadata"]["ДатаВыгрузки"])
+            if active and formed < exchange_time(active["formed_at"]):
+                raise InvalidSnapshot(
+                    "Файл 1С старше действующей версии. Сохранен последний проверенный справочник."
+                )
+            if exchange_time(metadata["diagnostics"]["ДатаОкончания"]) < formed:
+                raise InvalidSnapshot("Окончание обмена 1С указано раньше начала выгрузки.")
             summary["resources"] = {
                 **temporary,
                 "peak_process_working_set_bytes": peak_working_set(),
@@ -252,7 +306,9 @@ class MasterService:
             }
             progress(95, "Публикация проверенного снимка.")
             begin = perf_counter()
-            self.store.publish(identifier, staging, manifest, now().isoformat(), review, identity)
+            self.store.publish(
+                identifier, staging, manifest, now().isoformat(), review, self.fingerprint(exchange, identity)
+            )
             timing = round(perf_counter() - begin, 3)
             state = "review" if review else "active"
             progress(99, "Очистка временных ресурсов.")
@@ -262,6 +318,7 @@ class MasterService:
                 "Версия требует проверки." if review else "Справочник номенклатуры обновлен.",
                 version=identifier,
                 export_id=export,
+                counts=summary["counts"],
                 timings={**summary["timings"], "publish": timing},
             )
         except InvalidSnapshot as error:
@@ -269,7 +326,7 @@ class MasterService:
             self.store.update(
                 check_status="failed",
                 check_message=str(error),
-                rejected_identity=identity,
+                rejected_identity=self.fingerprint(exchange, identity),
                 rejected_message=str(error),
             )
             return result("failed", str(error), severity="critical")

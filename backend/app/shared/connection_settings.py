@@ -1,10 +1,13 @@
-from dataclasses import dataclass, field
+import logging
+from dataclasses import dataclass, field, replace
 from hmac import digest
 from secrets import token_hex
 from threading import Lock
+from time import monotonic
 from uuid import uuid4
 
-from app.shared.exchange import smb_credential_status
+from app.shared import source_paths
+from app.shared.exchange import KPI_SOURCES, is_unc, smb_credential_status
 from app.shared.models import Setting
 
 CONNECTION_KEY = "connections"
@@ -42,6 +45,54 @@ class ConnectionSettings:
         self._yandex_market_fallback = yandex_market_key
         self._lamoda_fallback = lamoda or {}
         self._lock = Lock()
+        self._probe_failure = None
+
+    def initialize_sources(self, settings):
+        with self._lock, self._sessions.begin() as db:
+            if not db.get(Setting, source_paths.KEY):
+                db.add(Setting(key=source_paths.KEY, value={"paths": source_paths.defaults(settings)}))
+
+        paths = self.sources()["paths"]
+        root = paths["root"]
+        initial = source_paths.defaults(settings)
+        if root and all(paths[k] == initial[k] for k in KPI_SOURCES):
+            overrides = self.smb_overrides()
+            _, report = replace(settings, exchange_dir=root).resolve_exchange(overrides)
+            code = report["status"]
+            logger = logging.getLogger("app.exchange")
+            logger.setLevel(logging.INFO)
+            logger.info(
+                "1C exchange status=%s mechanism=%s auth=%s",
+                code,
+                report.get("mechanism"),
+                report.get("smb_auth"),
+            )
+            if is_unc(root) and code not in {"readable", "incomplete"}:
+                self._probe_failure = (paths, overrides, code, monotonic() + 60)
+
+    def sources(self):
+        with self._sessions() as db:
+            return db.get(Setting, source_paths.KEY).value
+
+    def source_snapshot(self):
+        with self._sessions() as db:
+            rows = dict(
+                db.query(Setting.key, Setting.value)
+                .filter(Setting.key.in_([CONNECTION_KEY, source_paths.KEY]))
+                .all()
+            )
+        overrides = {k: v for k, v in rows.get(CONNECTION_KEY, {}).items() if k.startswith("smb_")}
+        return rows[source_paths.KEY], overrides
+
+    def source(self, key, limit=80 * 1024**2, *, snapshot=None):
+        config, overrides = snapshot or self.source_snapshot()
+        paths = config["paths"]
+        exchange = source_paths.bind(paths, key, overrides, limit)
+        if self._probe_failure and key in KPI_SOURCES:
+            initial, credentials, code, until = self._probe_failure
+            if monotonic() < until and paths == initial and overrides == credentials:
+                return replace(exchange, startup_error=code)
+        return exchange
 
     def saved(self):
         with self._sessions() as db:
@@ -135,16 +186,26 @@ class ConnectionSettings:
             ),
         }
 
-    def update(self, changes):
-        if changes:
+    def update(self, changes, paths=None):
+        if changes or paths:
             if "wb_token" in changes:
                 changes = {**changes, "_wb_revision": uuid4().hex}
             if "yandex_market_api_key" in changes:
                 changes = {**changes, "_yandex_market_revision": uuid4().hex}
             with self._lock, self._sessions.begin() as db:
-                setting = db.get(Setting, CONNECTION_KEY)
-                if setting is None:
-                    db.add(Setting(key=CONNECTION_KEY, value=changes))
-                else:
-                    setting.value = {**setting.value, **changes}
+                if paths:
+                    row = db.get(Setting, source_paths.KEY)
+                    previous = row.value["paths"]
+                    values = source_paths.updated(previous, paths)
+                    row.value = {**row.value, "paths": values}
+                    if values["merchandise"] != previous["merchandise"]:
+                        row.value["bundle_revision"] = row.value.get("bundle_revision", 0) + 1
+                # Older clients may still send this obsolete preference.
+                changes = {k: v for k, v in changes.items() if k != "ozon_currency"}
+                if changes:
+                    setting = db.get(Setting, CONNECTION_KEY)
+                    if setting is None:
+                        db.add(Setting(key=CONNECTION_KEY, value=changes))
+                    else:
+                        setting.value = {**setting.value, **changes}
         return self.status()

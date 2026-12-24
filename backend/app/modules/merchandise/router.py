@@ -1,13 +1,13 @@
 import json
-import os
 from datetime import date
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Annotated
 
 from app.core.exceptions import InputError
-from app.modules.merchandise import history, references
+from app.modules.merchandise import references
 from app.shared.api import export_response, job_payload, require_job, rows_response
+from app.shared.exchange import ExchangeError
 from fastapi import APIRouter, File, Form, HTTPException, Query, Request, UploadFile
 from pydantic import BaseModel, ConfigDict, ValidationError
 from starlette.concurrency import run_in_threadpool
@@ -24,14 +24,37 @@ class RunOptions(BaseModel):
 router = APIRouter(prefix="/api/merchandise", tags=["Коммерческая аналитика"])
 
 
-def reference_root(request):
-    return request.app.state.settings.data_dir / "reference" / "merchandise"
+def reference_root(request, config=None):
+    root = request.app.state.settings.data_dir / "reference" / "merchandise"
+    config = config or request.app.state.connections.sources()
+    if config["paths"]["merchandise"] and (revision := config.get("bundle_revision")):
+        # Keep the path short on Windows even when the original workbook name is long.
+        return root.with_name(f"sales-{revision}")
+    return root
 
 
-def active_reference(request):
-    return references.active(
-        reference_root(request), history.resource_directory() if os.getenv(history.DIRECTORY_ENV) else None
-    )
+def active_reference(request, snapshot=None):
+    connections = request.app.state.connections
+    snapshot = snapshot or connections.source_snapshot()
+    config = snapshot[0]
+    root = reference_root(request, config)
+    if (root / "active").is_file() or not config["paths"]["merchandise"]:
+        return references.active(root)
+    exchange = connections.source("merchandise", references.LIMIT, snapshot=snapshot)
+    try:
+        names = [name for ext in set(references.EXT.values()) for name in exchange.files("", ext)]
+        if len(names) != len(references.EXT):
+            return {"version": None, "files": {}}
+        root.mkdir(parents=True, exist_ok=True)
+        with TemporaryDirectory(dir=root) as directory:
+            files = {}
+            for i, name in enumerate(names):
+                path = Path(directory) / f"{i}{Path(name).suffix.lower()}"
+                path.write_bytes(exchange.read("", name).raw)
+                files[name] = path
+            return references.publish(root, files, initialize=True)
+    except ExchangeError as error:
+        raise InputError("Не удалось прочитать комплект справочников анализа продаж.") from error
 
 
 @router.get("/references")
@@ -89,10 +112,11 @@ async def create(
         settings = RunOptions.model_validate(json.loads(options)).model_dump(mode="json", exclude_none=True)
     except (ValueError, ValidationError) as exc:
         raise InputError("Некорректные уточнения сезона или контрольной даты.") from exc
-    active = await run_in_threadpool(active_reference, request)
+    snapshot = await run_in_threadpool(request.app.state.connections.source_snapshot)
+    active = await run_in_threadpool(active_reference, request, snapshot)
     if not active["version"] or set(active["files"]) != set(references.EXT):
         raise InputError("Сначала сохраните комплект из пяти справочников для анализа продаж.")
-    settings["reference_root"] = str(reference_root(request))
+    settings["reference_root"] = str(reference_root(request, snapshot[0]))
     settings["reference_version"] = active["version"]
     ids = [await request.app.state.files.upload(f, "merchandise") for f in files]
     return {"id": request.app.state.jobs.submit("merchandise", ids, settings)}

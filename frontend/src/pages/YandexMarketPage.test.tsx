@@ -1,6 +1,7 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { App as AntApp } from "antd";
 import { afterEach, expect, it, vi } from "vitest";
+import { openSource, sourceFixture } from "./marketplaceTestFixtures";
 import YandexMarketPage from "./YandexMarketPage";
 
 const endpoint = "/api/yandex-market";
@@ -8,9 +9,11 @@ const endpoint = "/api/yandex-market";
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+  vi.useRealTimers();
 });
 
 it("передает отдельные даты снимка и реализации для доступного магазина", async () => {
+  vi.setSystemTime(new Date("2026-12-01T08:00:00Z"));
   const sent: unknown[] = [];
   const check = { kind: "connection", outcome: "complete", categories: {}, shops: [
     { campaign_id: 21, business_id: 100, name: "Магазин Ёлка", model: "FBY", availability: "AVAILABLE" },
@@ -18,6 +21,10 @@ it("передает отдельные даты снимка и реализа�
   const completed = { status: "completed", progress: 100, message: "Готово",
     created_at: "2026-12-10T00:00:00Z", finished_at: "2026-12-10T00:00:10Z" };
   vi.spyOn(globalThis, "fetch").mockImplementation(async (url, options) => {
+    if (url === "/api/catalog-automation/connectors/yandex") return Response.json([
+      sourceFixture("yandex-stocks_market", "stocks_market", "Остатки на складах Маркета"),
+      sourceFixture("yandex-realization", "realization", "Отчет по реализации"),
+    ]);
     if (url === endpoint + "/availability") return Response.json({ enabled: true });
     if (url === endpoint + "/status") return Response.json({
       configured: true, start: "2026-11-01", end: "2026-11-30",
@@ -47,20 +54,15 @@ it("передает отдельные даты снимка и реализа�
   expect(await screen.findByText("Ключ настроен")).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: "Проверить подключение" }));
   await waitFor(() => expect(document.querySelectorAll(".ved-operation-status")).toHaveLength(1));
-  const groups = within(document.querySelector(".wb-source-options") as HTMLElement);
-  expect(groups.getAllByRole("checkbox")).toHaveLength(14);
-  expect(groups.getByRole("checkbox", { name: "Остатки на складах продавца" })).toBeDisabled();
-  expect(screen.getByLabelText("Начало периода:")).toBeDisabled();
-  fireEvent.click(groups.getByRole("checkbox", { name: "Остатки на складах Маркета" }));
-  fireEvent.click(groups.getByRole("checkbox", { name: "Отчет по реализации" }));
-  expect(screen.getByLabelText("Дата снимка остатков Маркета")).toHaveValue("2026-11-30");
-  expect(screen.getByLabelText("Отчетный месяц")).toHaveValue("2026-11");
-  expect(screen.queryByLabelText("Дата расчета оборачиваемости")).toBeNull();
-  await waitFor(() => expect(screen.getByRole("button", { name: "Получить данные" })).toBeEnabled());
-  fireEvent.click(screen.getByRole("button", { name: "Получить данные" }));
+  const stocks = await openSource("Остатки на складах Маркета");
+  const realization = await openSource("Отчет по реализации");
+  expect(stocks.getByLabelText("Дата снимка остатков Маркета")).toHaveValue("2026-11-30");
+  expect(realization.getByLabelText("Отчетный месяц")).toHaveValue("2026-11");
+  expect(stocks.queryByLabelText("Начало периода:")).not.toBeInTheDocument();
+  expect(realization.queryByLabelText("Дата расчета оборачиваемости")).not.toBeInTheDocument();
+  fireEvent.click(stocks.getByRole("button", { name: "Получить данные" }));
   await waitFor(() => expect(sent).toEqual([{
-    sources: ["products", "stocks_market", "realization"],
-    mode: "trial", stocks_date: "2026-11-30", report_month: "2026-11",
+    sources: ["stocks_market"], mode: "trial", stocks_date: "2026-11-30",
   }]));
   await screen.findByText("Результаты получения");
   expect(screen.getByText("Яндекс Маркет вернул HTTP 400.", { exact: true })).toBeVisible();
@@ -81,6 +83,11 @@ it.each(["AVAILABLE", "MANUALLY_DISABLED", "UNKNOWN"])("сверяет моде�
     ] : []),
   ]);
   vi.spyOn(globalThis, "fetch").mockImplementation(async (url) => {
+    if (url === "/api/catalog-automation/connectors/yandex") return Response.json([
+      sourceFixture("yandex-stocks_market", "stocks_market", "Остатки на складах Маркета", { available: availability === "AVAILABLE" }),
+      sourceFixture("yandex-stocks_seller", "stocks_seller", "Остатки на складах продавца"),
+      sourceFixture("yandex-turnover", "turnover", "Оборачиваемость", { available: availability === "AVAILABLE" }),
+    ]);
     if (url === endpoint + "/availability") return Response.json({ enabled: true });
     if (url === endpoint + "/status") return Response.json({
       configured: true, start: "2026-11-01", end: "2026-11-30",
@@ -91,48 +98,19 @@ it.each(["AVAILABLE", "MANUALLY_DISABLED", "UNKNOWN"])("сверяет моде�
   });
   render(<AntApp><YandexMarketPage jobId={null} /></AntApp>);
   await screen.findByText("Ключ настроен");
-  const control = (name: string) => within(document.querySelector(".wb-source-options") as HTMLElement)
-    .getByRole("checkbox", { name });
-  const market = control("Остатки на складах Маркета");
-  const movement = control("Движение товаров");
-  const turnover = control("Оборачиваемость");
-  const seller = control("Остатки на складах продавца");
-  expect(seller).toBeEnabled();
+  const market = await openSource("Остатки на складах Маркета");
+  const seller = await openSource("Остатки на складах продавца");
+  expect(seller.getByRole("button", { name: "Получить данные" })).toBeEnabled();
   if (availability !== "AVAILABLE") {
-    expect(market).toBeDisabled();
-    expect(movement).toBeDisabled();
-    expect(turnover).toBeDisabled();
+    expect(market.getByRole("button", { name: "Получить данные" })).toBeDisabled();
     expect(screen.getByText(availability === "MANUALLY_DISABLED" ? "Отключен вручную" : "Неизвестный статус (UNKNOWN)")).toBeVisible();
     return;
   }
-  expect(market).toBeEnabled();
-  expect(movement).toBeEnabled();
-  expect(turnover).toBeEnabled();
-  fireEvent.click(market);
-  fireEvent.click(turnover);
-  expect(screen.getByLabelText("Дата снимка остатков Маркета")).toHaveValue("2026-11-30");
-  expect(screen.getByLabelText("Дата расчета оборачиваемости")).toHaveValue("2026-11-30");
-
-  const select = (name: string) => {
-    fireEvent.mouseDown(screen.getByRole("combobox", { name: "Магазины" }));
-    fireEvent.click(screen.getByText(name, { selector: ".ant-select-item-option-content" }));
-  };
-  select("Демо FBS 1 · FBS · 1");
-  expect(market).toBeDisabled();
-  expect(turnover).toBeDisabled();
-  expect(seller).toBeEnabled();
-  expect(screen.queryByLabelText("Дата снимка остатков Маркета")).toBeNull();
-  select("Демо FBY · FBY · 21");
-  expect(market).toBeEnabled();
-  expect(market).not.toBeChecked();
-  expect(turnover).not.toBeChecked();
-  expect(seller).toBeDisabled();
-  select("Демо LaaS · LAAS · 23");
-  expect(market).toBeEnabled();
-  expect(movement).toBeEnabled();
-  expect(turnover).toBeDisabled();
-  select("Другая модель · UNRECOGNIZED · 22");
-  expect(market).toBeDisabled();
-  expect(seller).toBeDisabled();
+  expect(market.getByRole("button", { name: "Получить данные" })).toBeEnabled();
+  fireEvent.mouseDown(market.getByRole("combobox", { name: "Магазины" }));
+  expect(await screen.findByText("Демо FBY - FBY - 21", { selector: ".ant-select-item-option-content" })).toBeInTheDocument();
+  expect(screen.getByText("Демо LaaS - LAAS - 23", { selector: ".ant-select-item-option-content" })).toBeInTheDocument();
+  expect(screen.queryByText("Демо FBS 1 - FBS - 1", { selector: ".ant-select-item-option-content" })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByText("Демо FBY - FBY - 21", { selector: ".ant-select-item-option-content" }));
+  expect(seller.getByText("Все доступные магазины")).toBeInTheDocument();
 });
-

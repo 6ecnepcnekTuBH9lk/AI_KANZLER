@@ -87,6 +87,15 @@ class Source:
     received: str
     records: int
     campaigns: tuple = ()
+    content_digest: str | None = None
+    equivalent_digests: tuple[str, ...] = ()
+
+    @property
+    def version(self):
+        return self.content_digest or self.digest
+
+    def matches(self, version):
+        return version == self.version or version in self.equivalent_digests
 
 
 def scopes(market, manifest, source, options):
@@ -115,6 +124,62 @@ def product_file(source):
     return next((row for row in source.get("files", []) if row.get("filename") == "products.json"), source)
 
 
+def catalog_sources(market, manifest, options, directory, *, finished=None):
+    source = product_source(manifest)
+    if (
+        not source
+        or source.get("status") != "ok"
+        or source.get("completeness") != "complete"
+        or options.get("mode") not in (None, "full")
+    ):
+        return
+    path = directory / "products.json"
+    manifest_path = directory / "manifest.json"
+    file = product_file(source)
+    digest, size = file.get("sha256"), file.get("bytes")
+    try:
+        if (
+            not digest
+            or type(size) is not int
+            or not path.is_file()
+            or path.resolve() != path
+            or path.stat().st_size != size
+            or manifest_path.resolve() != manifest_path
+        ):
+            return
+        saved = product_source(json.loads(manifest_path.read_text(encoding="utf-8")))
+        if (
+            not saved
+            or any(saved.get(key) != source.get(key) for key in ("status", "completeness", "records"))
+            or product_file(saved).get("sha256") != digest
+            or product_file(saved).get("bytes") != size
+        ):
+            return
+        for scope in scopes(market, manifest, source, options):
+            versions = manifest.get("_catalog_versions")
+            if versions is not None and scope.key not in versions:
+                continue
+            campaigns = tuple(
+                code(row.get("campaign_id"))
+                for row in manifest.get("shops", [])
+                if code(row.get("business_id")) == scope.account
+            )
+            yield Source(
+                scope,
+                directory.name,
+                path,
+                digest,
+                size,
+                str(source.get("received_at") or manifest.get("received_at") or finished),
+                int(source.get("records") or 0),
+                campaigns,
+                (versions or {}).get(scope.key),
+                tuple(manifest.get("_catalog_equivalent", {}).get(scope.key, ())),
+            )
+    except (OSError, ValueError, TypeError, AttributeError):
+        return
+
+
 def discover(sessions, data_dir, market=None):
     """Select ranked complete snapshots. Never fall back to an incomplete export."""
     result = {}
@@ -131,66 +196,27 @@ def discover(sessions, data_dir, market=None):
             if name == "wb" and any(scope.market == name for scope in result):
                 continue  # The WB connector exposes one current credential slot.
             manifest = job.result or {}
-            source = product_source(manifest)
-            if not source or source.get("status") != "ok" or source.get("completeness") != "complete":
-                continue
             try:
                 safe_id = UUID(job.id).hex
             except ValueError:
                 continue
             if safe_id != job.id:
                 continue
-            path = root / safe_id / "products.json"
-            if not path.is_file() or path.resolve() != path or path.parent.is_symlink():
-                continue
-            manifest_path = path.parent / "manifest.json"
-            file = product_file(source)
-            digest, size = file.get("sha256"), file.get("bytes")
-            try:
-                if (
-                    not digest
-                    or type(size) is not int
-                    or path.stat().st_size != size
-                    or manifest_path.resolve() != manifest_path
-                ):
-                    continue
-                saved = product_source(json.loads(manifest_path.read_text(encoding="utf-8")))
-                # The operations DB omits some downloadable diagnostics present in the disk manifest.
-                if (
-                    not saved
-                    or any(saved.get(key) != source.get(key) for key in ("status", "completeness", "records"))
-                    or product_file(saved).get("sha256") != digest
-                    or product_file(saved).get("bytes") != size
-                ):
-                    continue
-            except (OSError, ValueError, TypeError, AttributeError):
-                continue
-            for scope in scopes(name, manifest, source, job.options or {}):
-                campaigns = tuple(
-                    code(row.get("campaign_id"))
-                    for row in manifest.get("shops", [])
-                    if code(row.get("business_id")) == scope.account
-                )
-                result.setdefault(
-                    scope,
-                    Source(
-                        scope,
-                        job.id,
-                        path,
-                        digest,
-                        size,
-                        str(source.get("received_at") or manifest.get("received_at") or job.finished_at),
-                        int(source.get("records") or 0),
-                        campaigns,
-                    ),
-                )
+            for source in catalog_sources(
+                name, manifest, job.options or {}, root / safe_id, finished=job.finished_at
+            ):
+                result.setdefault(source.scope, source)
     return result
 
 
 def pages(source):
+    yield from raw_pages(source.path, source.digest)
+
+
+def raw_pages(path, expected_digest, *, decode=json.loads):
     """The export writer serializes each page on one line inside a JSON array."""
     digest = sha256()
-    with source.path.open("rb") as stream:
+    with path.open("rb") as stream:
         first = stream.readline()
         digest.update(first)
         if first.strip() != b"[":
@@ -203,7 +229,7 @@ def pages(source):
                 continue
             if line == b"]":
                 if previous is not None:
-                    yield json.loads(previous)
+                    yield decode(previous)
                 for tail in stream:
                     digest.update(tail)
                     if tail.strip():
@@ -212,11 +238,11 @@ def pages(source):
             if previous is not None:
                 if not previous.endswith(b","):
                     raise ValueError("Missing catalog separator")
-                yield json.loads(previous[:-1])
+                yield decode(previous[:-1])
             previous = line
         else:
             raise ValueError("Missing catalog trailer")
-    if digest.hexdigest() != source.digest:
+    if digest.hexdigest() != expected_digest:
         raise ValueError("Catalog digest mismatch")
 
 
@@ -413,3 +439,55 @@ def read_catalog(source):
     except (OSError, TypeError, ValueError, KeyError, AttributeError):
         raise BusinessError("Каталог не прошел проверку полноты или контрольной суммы.") from None
     return products
+
+
+def canonical(value):
+    if isinstance(value, dict):
+        return {key: canonical(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return sorted(canonical(item) for item in value)
+    return value
+
+
+def content_version(products):
+    checksum = sha256()
+    for key in sorted(products):
+        checksum.update(
+            json.dumps(
+                canonical(products[key].payload()),
+                sort_keys=True,
+                ensure_ascii=True,
+                separators=(",", ":"),
+            ).encode()
+        )
+        checksum.update(b"\n")
+    return "catalog-v1:" + checksum.hexdigest()
+
+
+def record_catalog_versions(module, result, options, directory, sessions):
+    if options.get("mode") != "full" or "products" not in options.get("sources", ()):
+        return
+    versions, equivalents = {}, {}
+    market = MODULES[module]
+    current = list(catalog_sources(market, result, options, directory.parent.resolve() / directory.name))
+    previous = discover(sessions, directory.parent.parent, market) if current else {}
+    for source in current:
+        try:
+            version = content_version(read_catalog(source))
+        except BusinessError:
+            continue  # Keep the original export and its diagnostics, but exclude this scope from matching.
+        versions[source.scope.key] = version
+        prior = previous.get(source.scope)
+        if prior and prior.content_digest == version:
+            equivalents[source.scope.key] = prior.equivalent_digests
+        elif prior and not prior.content_digest:
+            try:
+                same_content = (
+                    source.digest == prior.digest or content_version(read_catalog(prior)) == version
+                )
+            except BusinessError:
+                continue
+            if same_content:
+                equivalents[source.scope.key] = (prior.digest,)
+    result["_catalog_versions"] = versions
+    result["_catalog_equivalent"] = equivalents

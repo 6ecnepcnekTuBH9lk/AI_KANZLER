@@ -1,5 +1,7 @@
+import { OperationProgress } from "./OperationProgress";
 import type { ReactNode } from "react";
 import { stateNames, type Job } from "../api";
+import { displayMessage } from "./displayText";
 import { Status } from "./Status";
 
 const localDateTime = new Intl.DateTimeFormat("ru-RU", {
@@ -100,7 +102,7 @@ export function OperationStatusBar({
       {failure ? (
         <>
           <details className="ved-operation-error">
-            <summary>{formatMessage(failure)}</summary>
+            <summary>{displayMessage(formatMessage(failure))}</summary>
           </details>
           {timeZone && created && <OperationMeta>Создано: <time dateTime={job?.created_at}>{dateTime.format(created)}</time></OperationMeta>}
           {timeZone && finished && <OperationMeta>Завершено: <time dateTime={job?.finished_at ?? undefined}>{dateTime.format(finished)}</time></OperationMeta>}
@@ -133,7 +135,7 @@ export function OperationStatusBar({
             </OperationMeta>
           )}
           {duration && <OperationMeta>Длительность: {duration}</OperationMeta>}
-          {stage && <OperationMeta>{formatMessage(stage)}</OperationMeta>}
+          {stage && <OperationMeta>{displayMessage(formatMessage(stage))}</OperationMeta>}
           {percent !== undefined && (
             <OperationMeta label={`Прогресс ${percent} %`}>
               {percent} %
@@ -142,20 +144,7 @@ export function OperationStatusBar({
         </>
       )}
       {showProgress && (
-        <div
-          className="ved-operation-progress"
-          role="progressbar"
-          aria-label="Прогресс задания"
-          aria-valuemin={0}
-          aria-valuemax={100}
-          aria-valuenow={percent}
-          data-active={state === "running"}
-        >
-          <span
-            className="ved-operation-progress-fill"
-            style={percent === undefined ? undefined : { width: `${percent}%` }}
-          />
-        </div>
+        <OperationProgress percent={percent} active={state === "running"} />
       )}
     </div>
   );

@@ -437,6 +437,17 @@ def test_bundle_identity_and_recovery_preserve_old_history(report_environment, m
         assert await_report(client, new_generator)["status"] == "completed"
         assert client.get("/api/history").json()["total"] == 9
 
+        journal = "/api/journals/general"
+        assert client.request("DELETE", journal, json={"ids": [original]}).status_code == 422
+        assert client.get(f"{REPORT_API}/runs/legacy/export/xlsx").status_code == 200
+        removed = client.request("DELETE", journal, json={"ids": [original, "legacy"]}).json()
+        assert set(removed["deleted_ids"]) == {original, "legacy"}
+        assert not path.exists()
+        assert client.get(f"{REPORT_API}/runs/{repaired}/export/docx").status_code == 200
+        assert client.request("DELETE", journal, json={"all": True}).json()["deleted"] == 7
+        assert not list((settings.data_dir / "results").iterdir())
+        assert source.is_file()
+
 
 def test_platform_starts_without_exchange(tmp_path, monkeypatch):
     monkeypatch.delenv("KANZLER_1C_EXCHANGE_DIR", raising=False)

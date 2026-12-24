@@ -1,3 +1,4 @@
+import { displayMessage } from "../app/displayText";
 import { useEffect, useState } from "react";
 import {
   Alert,
@@ -173,7 +174,7 @@ function ResultTable({ section, rows }: { section: Section; rows: Row[] }) {
             ) : quantityFields.has(field) ? (
               format(value, "quantity")
             ) : (
-              value || "—"
+              value || "-"
             ),
         }))}
       />
@@ -412,7 +413,7 @@ export function ShipmentDocumentsPage({
           <Alert
             showIcon
             type={summary.verdict === "match" ? "success" : "warning"}
-            title={summary.message}
+            title={displayMessage(summary.message)}
           />
           <div className="kpi-grid shipment-document-kpis">
             {[
@@ -420,7 +421,7 @@ export function ShipmentDocumentsPage({
               ["Количество в перечне товара", summary.totals.items],
               ["Количество в инвойсе", summary.totals.invoice],
               ["Количество в упаковочном листе", summary.totals.packing],
-              ["Проверено пар «артикул + размер»", summary.size_pairs ?? "—"],
+              ["Проверено пар «артикул + размер»", summary.size_pairs ?? "-"],
               [
                 "Товарных строк / коробок",
                 `${format(summary.packing_rows, "quantity")} / ${format(summary.boxes, "quantity")}`,

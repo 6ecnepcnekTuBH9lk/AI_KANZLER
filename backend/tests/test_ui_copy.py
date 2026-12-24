@@ -22,6 +22,7 @@ def test_application_copy_uses_plain_e():
         "backend/app/modules/tnved/alta.py": ('.replace("ё", "е")',),
         "backend/app/shared/excel.py": ('.replace("ё", "е")',),
         "frontend/src/app/Status.tsx": ('"Код определ\\u0451н"',),
+        "frontend/src/app/displayText.ts": ('.replaceAll("\\u0451", "е").replaceAll("\\u0401", "Е")',),
         "frontend/src/pages/masterDataPresentation.ts": (r"/([а-яё])([А-ЯЁ\d])/g",),
         "frontend/src/pages/MarketplaceDiagnosticsPage.tsx": (
             '.replaceAll("\\u0451", "е").replaceAll("\\u0401", "Е")',

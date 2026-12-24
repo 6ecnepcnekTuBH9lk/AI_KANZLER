@@ -128,3 +128,6 @@ Aged_Stock.json
 Весна-Лето *.json
 Осень-Зима *.json
 **/Номенклатура/Номенклатура.json
+/backend/app/private/
+/docs/MARKETPLACE_PARALLEL_ACCEPTANCE_2026-12-22.md
+/RELEASE.json

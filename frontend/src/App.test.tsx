@@ -19,6 +19,36 @@ afterEach(() => {
   window.localStorage.clear();
 });
 
+it("показывает одинаковые иконки модулей на главной, в меню и каталоге проектов", async () => {
+  const moduleIcons = {
+    "Аналитика маркетплейсов": "pie-chart",
+    "Анализ продаж": "bar-chart",
+    "Подбор кодов ТН ВЭД": "tags",
+    "Сопоставление сертификатов": "audit",
+    "График отгрузок": "calendar",
+    "Проверка отгрузочных документов": "file-search",
+    "Сверка заказов и инвойсов": "swap",
+    "KPI запаса": "dashboard",
+  };
+  vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
+    Response.json({ items: [], total: 0 }),
+  );
+  render(<App />);
+  const navigation = within(screen.getByRole("navigation", { name: "Основная навигация" }));
+  for (const [title, icon] of Object.entries(moduleIcons)) {
+    const card = screen.getByRole("heading", { name: title, level: 3 }).closest(".module-card");
+    expect(card?.querySelector("[data-icon]")).toHaveAttribute("data-icon", icon);
+    expect(navigation.getByRole("link", { name: title }).querySelector("[data-icon]")).toHaveAttribute("data-icon", icon);
+  }
+
+  fireEvent.click(navigation.getByRole("link", { name: "Каталог проектов" }));
+  await screen.findByRole("heading", { name: "Каталог проектов", level: 1 });
+  for (const [title, icon] of Object.entries(moduleIcons)) {
+    const link = screen.getByRole("link", { name: `Открыть «${title}»` });
+    expect(link.querySelector("[data-icon]")).toHaveAttribute("data-icon", icon);
+  }
+});
+
 it("убирает индикатор настроек при ошибке запроса", async () => {
   window.history.replaceState(null, "", "/#/settings");
   vi.spyOn(globalThis, "fetch").mockImplementation(async (url) =>
@@ -221,7 +251,10 @@ it("показывает в настройках четыре параметра
   expect(screen.getByText("123 МБ")).toBeVisible();
   expect(screen.getByText("7")).toBeVisible();
   expect(screen.queryByText("Правила обработки")).not.toBeInTheDocument();
-  expect(container.querySelectorAll("main .ant-card")).toHaveLength(2);
+  expect(container.querySelectorAll("main .ant-card")).toHaveLength(4);
+  expect(screen.getByText("Обновление приложения")).toBeVisible();
+  expect(screen.getByText("Версия qa-1.3")).toBeVisible();
+  expect(screen.getByText("Пути к файлам")).toBeVisible();
   expect(screen.getByText("Настройки подключения")).toBeVisible();
   expect(screen.queryByText("Подключение к 1С")).not.toBeInTheDocument();
 });
@@ -405,7 +438,7 @@ describe("Русский интерфейс", () => {
     ).not.toBeInTheDocument();
   });
   it("сохраняет различие нуля и отсутствующих показателей", () => {
-    expect(format(null)).toBe("—");
+    expect(format(null)).toBe("-");
     expect(format(0)).toBe("0");
     expect(format(0.85, "execution")).toMatch(/85/);
     expect(isRunning(null)).toBe(false);

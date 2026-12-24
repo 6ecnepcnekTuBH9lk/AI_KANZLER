@@ -214,6 +214,9 @@ def test_register_runs_manual_history_and_partial_catalog(matching_app):
     assert client.post(path + "/decision", json=params).status_code == 422
     history = client.get(path + "/history").json()["items"]
     assert len(history) == 2 and history[0]["reason"] == ""
+    deletion = client.request("DELETE", path + "/history", json={"ids": [str(changed["revision"])]}).json()
+    assert deletion["deleted"] == 0 and "Ручные" in deletion["warning"]
+    assert client.get(path + "/history").json()["items"] == history
     assert (
         client.post(
             path + "/decision",
@@ -650,3 +653,75 @@ def test_unavailable_catalog_keeps_previous_links_without_reverting_to_an_older_
     lookup = client.post(BASE + "/lookup", json={"keys": [entry["id"]]}).json()
     assert lookup["items"][entry["id"]]["mapping"] is None
     assert len(client.get(BASE + "/items/" + entry["id"] + "/history").json()["items"]) == 1
+
+
+def test_inline_and_queued_journals_do_not_change_register(matching_app):
+    app, client, source = matching_app
+    imported = client.post("/api/master-data/check").json()
+    wait_job(client, imported["id"], "/api/master-data/history/")
+    seed(app, "wb", [wb_page()], 1)
+    run = client.post(BASE + "/run").json()
+    wait_job(client, run["id"])
+    seed(app, "wb", [wb_page(size="56")], 1)
+    matcher = app.state.matching
+    assert matcher.check("automatic", inline_operation=uuid4().hex)["state"] == "complete"
+    journal = client.get(BASE + "/history").json()
+    assert journal["total"] == 2
+    inline, manual = journal["items"]
+    assert manual["id"] == run["id"] and manual["trigger"] == "manual"
+    assert manual["breakdown"][0]["matched"] == 1
+    assert inline["trigger"] == "automatic" and inline["variants"] == 1
+    assert all(row["started_at"] and row["finished_at"] for row in journal["items"])
+    assert client.get("/api/history").json()["total"] == 0
+    assert client.delete("/api/history").json()["deleted"] == 0
+    record = client.get(BASE + "/items").json()["items"][0]
+    url = BASE + "/items/" + record["id"] + "/history"
+    before = matcher.registry.history(record["id"])
+    assert before
+    deleted = client.request("DELETE", url, json={"all": True}).json()
+    assert deleted["deleted"] == len(before) - 1 and "регистром" in deleted["warning"]
+    assert len(client.get(url).json()["items"]) == 1
+    assert matcher.registry.history(record["id"]) == before[:1]
+    result = client.request(
+        "DELETE", "/api/journals/matching", json={"ids": [manual["id"], inline["id"]]}
+    ).json()
+    assert result["deleted"] == 1 and "регистром" in result["warning"]
+    assert client.get(BASE + "/history").json()["total"] == 1
+    assert client.get(BASE + "/items").json()["items"][0] == record
+    assert matcher.check("automatic")["state"] == "unchanged"
+    assert source.exists() and len(matcher.registry.runs()) == 1
+
+
+def test_legacy_inline_run_has_no_synthetic_job_or_counts(matching_app):
+    app, client, _ = matching_app
+    imported = client.post("/api/master-data/check").json()
+    wait_job(client, imported["id"], "/api/master-data/history/")
+    seed(app, "wb", [wb_page()], 1)
+    matcher = app.state.matching
+    sources, _ = matcher.catalogs(None)
+    identifier = uuid4().hex
+    # Before the upgrade an analytics worker called run directly under its own operation ID.
+    matcher.run(
+        identifier,
+        matcher.active_master_id(),
+        "legacy",
+        sources,
+        0,
+        [],
+        {},
+        None,
+        lambda *_: None,
+        app.state.sessions,
+    )
+    assert matcher.latest_job() is None
+    for _ in range(2):
+        history = client.get(BASE + "/history").json()
+        assert history["total"] == 1
+        row = history["items"][0]
+        assert row["id"] == identifier and row["finished_at"]
+        assert not row.get("started_at") and not row.get("trigger")
+    assert client.get("/api/history").json()["total"] == 0
+    removal = client.request("DELETE", "/api/journals/matching", json={"all": True}).json()
+    assert removal["deleted"] == 0 and "регистром" in removal["warning"]
+    assert client.get(BASE + "/history").json()["total"] == 1
+    assert matcher.registry.last_run()["id"] == identifier

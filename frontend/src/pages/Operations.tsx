@@ -1,7 +1,9 @@
+import type { useJournal } from "./Journal";
 import { useEffect, useState } from "react";
 import { Alert, Button, Empty, Table } from "antd";
 import { DownloadOutlined } from "@ant-design/icons";
 import { allRows, api, isRunning, type Job } from "../api";
+import { displayMessage } from "../app/displayText";
 import { matchingRoute, matchingTitle, modules, moduleHref } from "../config/modules";
 import { Status } from "../app/Status";
 
@@ -80,13 +82,14 @@ function downloads(job: Job): OperationDownload[] {
           href: `/api/${route}/runs/${id}/export`,
           label: documentLabel(job.output_name),
           recentLabel: "Скачать",
-          recentAriaLabel: `Скачать: ${job.title}`,
+          recentAriaLabel: `Скачать: ${displayMessage(job.title)}`,
         },
       ]
     : [];
 }
 
-export function Operations({ limit }: { limit?: number }) {
+export function Operations({ limit, journal }: { limit?: number; journal?: ReturnType<typeof useJournal<Job>> }) {
+  const [page, setPage] = useState(1);
   const [jobs, setJobs] = useState<Job[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -145,7 +148,7 @@ export function Operations({ limit }: { limit?: number }) {
         size="small"
         rowKey="id"
         scroll={{ x: 400 + actionWidth }}
-        pagination={limit ? false : { pageSize: 25 }}
+        pagination={limit ? false : { pageSize: 25, current: page, onChange: setPage, showSizeChanger: false }}
         locale={{
           emptyText: error ? (
             "Не удалось загрузить операции"
@@ -174,7 +177,7 @@ export function Operations({ limit }: { limit?: number }) {
             width: 160,
             render: (value) =>
               new Date(value).toLocaleString("ru-RU", {
-                dateStyle: "short",
+                dateStyle: "short", timeZone: "Europe/Moscow",
                 timeStyle: "short",
               }),
           },
@@ -210,7 +213,7 @@ export function Operations({ limit }: { limit?: number }) {
                     <Button
                       size="small"
                       href={moduleHref(module, job.id)}
-                      aria-label={`Открыть: ${job.title}`}
+                      aria-label={`Открыть: ${displayMessage(job.title)}`}
                     >
                       Открыть
                     </Button>
@@ -232,6 +235,7 @@ export function Operations({ limit }: { limit?: number }) {
               );
             },
           },
+          ...(journal ? [journal.column(jobs.slice((page - 1) * 25, page * 25))] : []),
         ]}
       />
     </>

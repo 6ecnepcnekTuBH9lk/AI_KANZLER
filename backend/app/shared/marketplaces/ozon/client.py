@@ -1,15 +1,19 @@
 import json
 import logging
 import re
+import sqlite3
+from contextlib import closing
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from decimal import Decimal
 from email.utils import parsedate_to_datetime
+from math import ceil
 from random import uniform
 from threading import Lock
-from time import monotonic, sleep
+from time import monotonic, sleep, time
 
 import httpx
+from app.core import telemetry
 from app.shared.strict_json import finite_json, object_fields
 
 HOST = "https://api-seller.ozon.ru"
@@ -26,10 +30,25 @@ METHODS = {
     "fbs": "/v4/posting/fbs/list",
     "returns": "/v1/returns/list",
     "accruals": "/v1/finance/accrual/by-day",
+    "accrual_postings": "/v1/finance/accrual/postings",
     "accrual_types": "/v1/finance/accrual/types",
+    "realization_daily": "/v1/finance/realization/by-day",
+    "realization_numbers": "/v1/report/finance/realization/list",
+    "realization_posting": "/v1/report/finance/realization/number/posting/create",
+    "report_info": "/v1/report/info",
+    "report_list": "/v1/report/list",
     "analytics": "/v1/analytics/data",
 }
-FINANCE = {"accruals", "accrual_types"}
+FINANCE = {
+    "accruals",
+    "accrual_postings",
+    "accrual_types",
+    "realization_daily",
+    "realization_numbers",
+    "realization_posting",
+    "report_info",
+    "report_list",
+}
 MAX_PAGE_BYTES = 32 * 1024 * 1024
 MAX_ATTEMPTS = 3
 MAX_WAIT = 90
@@ -56,22 +75,60 @@ class Limiter:
         self.lock = Lock()
         self.next_at = {}
         self.finance = {}
+        self.persistence = None
 
-    def wait(self, delay, deadline, on_wait):
+    def configure_persistence(self, directory):
+        directory.mkdir(parents=True, exist_ok=True)
+        self.persistence = directory / "quota.sqlite3"
+        with closing(sqlite3.connect(self.persistence)) as db, db:
+            db.execute(
+                "CREATE TABLE IF NOT EXISTS quota(account TEXT, method TEXT, until REAL, PRIMARY KEY(account,method))"
+            )
+
+    def persisted_delay(self, account, method):
+        if self.persistence is None:
+            return 0
+        with closing(sqlite3.connect(self.persistence)) as db:
+            row = db.execute(
+                "SELECT until FROM quota WHERE account=? AND method=?", (account, method)
+            ).fetchone()
+        return max(0, row[0] - time()) if row else 0
+
+    def persist(self, account, method, delay):
+        if self.persistence is not None:
+            with closing(sqlite3.connect(self.persistence)) as db, db:
+                db.execute(
+                    "INSERT INTO quota VALUES(?,?,?) ON CONFLICT(account,method) DO UPDATE SET until=max(until,excluded.until)",
+                    (account, method, time() + delay),
+                )
+
+    def wait(self, delay, deadline, on_wait, on_delay=None, *, quota=True):
         if self.clock() + delay >= deadline:
             raise deadline_error()
         if delay > MAX_WAIT:
-            raise OzonError("rate_limit", "До следующего запроса Ozon требуется длительное ожидание.")
+            raise OzonError(
+                "rate_limit",
+                "До следующего запроса Ozon требуется длительное ожидание.",
+                retry_after_seconds=ceil(delay),
+            )
         if delay > 0:
             on_wait()
-            self.pause(delay)
+            started = self.clock()
+            with telemetry.waiting(delay):
+                self.pause(delay)
+            elapsed = self.clock() - started
+            if on_delay:
+                on_delay(elapsed)
+            telemetry.waited(elapsed, quota=quota)
 
     def finance_lock(self, account):
         with self.lock:
             return self.finance.setdefault(account, Lock())
 
-    def acquire(self, account, method, deadline, on_wait):
+    def acquire(self, account, method, deadline, on_wait, on_delay=None):
         interval = ANALYTICS_INTERVAL_SECONDS if method == "analytics" else 2 if method in FINANCE else 1
+        if method == "analytics" and self.persistence is not None:
+            interval += 5  # allow for upstream arrival jitter on the rolling minute limit
         group = "finance" if method in FINANCE else method
         key = (account, group)
         while True:
@@ -80,16 +137,23 @@ class Limiter:
                 if now >= deadline:
                     raise deadline_error()
                 earliest = max(self.next_at.get(key, now), self.next_at.get((account, None), now))
+                if method in {"analytics", "stocks_ozon"} and key not in self.next_at:
+                    earliest = max(earliest, now + self.persisted_delay(account, method))
                 if earliest <= now:
                     self.next_at[key] = now + interval
                     self.next_at[account, None] = now + 0.2
+                    if method in {"analytics", "stocks_ozon"}:
+                        self.persist(account, method, interval)
                     return
-            self.wait(earliest - now, deadline, on_wait)
+                self.next_at[key] = earliest
+            self.wait(earliest - now, deadline, on_wait, on_delay)
 
     def defer(self, account, method, delay):
         key = (account, "finance" if method in FINANCE else method)
         with self.lock:
             self.next_at[key] = max(self.next_at.get(key, 0), self.clock() + delay)
+            if method in {"analytics", "stocks_ozon"}:
+                self.persist(account, method, delay)
 
 
 @dataclass(frozen=True)
@@ -97,6 +161,7 @@ class Response:
     raw: bytes
     body: dict
     status: int
+    received_at: str = ""
 
 
 def retry_after(value, default):
@@ -204,7 +269,18 @@ class OzonClient:
     def close(self):
         self.http.close()
 
-    def read(self, credentials, method, params, deadline, on_wait, on_attempt, *, on_status=None):
+    def read(
+        self,
+        credentials,
+        method,
+        params,
+        deadline,
+        on_wait,
+        on_attempt,
+        *,
+        on_status=None,
+        on_quota_wait=None,
+    ):
         path = METHODS[method]
         if (
             not credentials.client_id.isascii()
@@ -215,8 +291,9 @@ class OzonClient:
         ):
             raise OzonError("authentication", "Некорректный формат реквизитов Ozon.")
         for attempt in range(MAX_ATTEMPTS):
-            self.limiter.acquire(credentials.account_ref, method, deadline, on_wait)
+            self.limiter.acquire(credentials.account_ref, method, deadline, on_wait, on_quota_wait)
             on_attempt(method)
+            telemetry.attempted()
             delay = 2 ** (attempt + 1)
             try:
                 with self.http.stream(
@@ -227,20 +304,23 @@ class OzonClient:
                     timeout=httpx.Timeout(min(25, deadline - self.limiter.clock()), connect=8),
                 ) as response:
                     status = response.status_code
+                    telemetry.responded(status)
                     if on_status is not None:
                         on_status(status)
                     if status == 200:
                         return self.decode(response, credentials, deadline)
                     error = rejected(response, method)
-                    if status not in {408, 429, *SERVER_RETRIES}:
+                    if method == "realization_posting" or status not in {408, 429, *SERVER_RETRIES}:
                         raise error
                     if status == 429:
                         advertised = retry_after(response.headers.get("Retry-After"), 0)
                         delay = max(delay, advertised)
                         self.limiter.defer(credentials.account_ref, method, delay)
-                        if method == "analytics" and advertised:
+                        if advertised:
                             error.details["retry_after_seconds"] = int(advertised)
                         if error.code == "analytics_daily_quota":
+                            # Ozon did not specify a reset time: a conservative 24-hour delay.
+                            self.limiter.defer(credentials.account_ref, method, advertised or 86400)
                             raise error
                     elif status in SERVER_RETRIES:
                         delay += uniform(0.0, 0.4)
@@ -250,9 +330,17 @@ class OzonClient:
                 error = OzonError("network", "Сетевая ошибка при подключении к Ozon.")
             except httpx.HTTPError:
                 raise OzonError("protocol", "Ошибка протокола при получении ответа Ozon.") from None
+            if method == "realization_posting":
+                raise error
             if attempt + 1 == MAX_ATTEMPTS or delay > MAX_WAIT:
                 raise error
-            self.limiter.wait(delay, deadline, on_wait)
+            self.limiter.wait(
+                delay,
+                deadline,
+                on_wait,
+                on_quota_wait if error.status == 429 else None,
+                quota=error.status == 429,
+            )
         raise AssertionError("Ozon request attempts exhausted")
 
     def decode(self, response, credentials, deadline):

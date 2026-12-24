@@ -14,11 +14,12 @@ LABELS = {
     "stocks_wb": "Остатки на складах Wildberries",
     "stocks_seller": "Остатки на складах продавца",
     "finance": "Финансовые отчеты",
+    "settlement": "Сводки реализации и суммы к оплате",
     "sales_funnel": "Воронка продаж",
 }
 STATISTICS = {"orders", "sales"}
 STATISTICS_HISTORY_DAYS = 90
-DATED = STATISTICS | {"finance", "sales_funnel"}
+DATED = STATISTICS | {"finance", "settlement", "sales_funnel"}
 FINANCE_PAGE_SIZE = 5000
 FINANCE_MIN_PAGE_SIZE = 100
 FULL_PAGE_SIZE = {
@@ -61,8 +62,21 @@ def records_at(response, *keys, empty_array=False):
     return current
 
 
-def finance_pages(client, start, end, trial, period, deadline, on_wait, max_pages, on_resize):
-    limit = TRIAL_PAGE_SIZE if trial else FINANCE_PAGE_SIZE
+def finance_pages(
+    client,
+    start,
+    end,
+    trial,
+    period,
+    deadline,
+    on_wait,
+    max_pages,
+    on_resize,
+    *,
+    fields=(),
+    page_size=FINANCE_PAGE_SIZE,
+):
+    limit = TRIAL_PAGE_SIZE if trial else page_size
     cursor = 0
     for _ in range(max_pages):
         while True:
@@ -73,6 +87,8 @@ def finance_pages(client, start, end, trial, period, deadline, on_wait, max_page
                 "limit": limit,
                 "rrdId": cursor,
             }
+            if fields:
+                parameters["fields"] = list(fields)
             try:
                 response = client.read("finance", parameters, deadline, on_wait)
             except WildberriesError as error:
@@ -147,6 +163,34 @@ def pages(
                 client, start, end, trial, finance_period, deadline, on_wait, finance_limit, on_resize
             )
         )
+
+    if source == "settlement":
+        seen = set()
+        offset = 0
+        for _ in range(min(MAX_PAGES, finance_limit)):
+            parameters = {
+                "dateFrom": start.isoformat(),
+                "dateTo": end.isoformat(),
+                "period": finance_period,
+                "limit": TRIAL_PAGE_SIZE if trial else 1000,
+                "offset": offset,
+            }
+            response = client.read(source, parameters, deadline, on_wait)
+            records = records_at(response)
+            if response.status == 204:
+                yield Page(parameters, response, records)
+                return "trial" if trial else "complete"
+            identifiers = [row.get("reportId") for row in records]
+            if not identifiers or any(type(value) is not int or value <= 0 for value in identifiers):
+                raise WildberriesError("invalid_response", response.status)
+            if len(identifiers) != len(set(identifiers)) or seen.intersection(identifiers):
+                raise WildberriesError("repeated_page", response.status)
+            seen.update(identifiers)
+            yield Page(parameters, response, records)
+            if trial:
+                return "trial"
+            offset += len(records)
+        raise WildberriesError("page_limit", message="Достигнут лимит страниц сводок реализации.")
 
     limit = TRIAL_PAGE_SIZE if trial else FULL_PAGE_SIZE[source]
     cursor = {}

@@ -1,5 +1,6 @@
 import { Radio, Table } from "antd";
 import { format } from "../api";
+import { displaySeparators } from "../app/displayText";
 
 type Reference = {
   file: string;
@@ -207,7 +208,7 @@ export function MatchQuestion({
               candidateArticle(candidate)
             : key === "defer"
               ? "Отложить партию на проверку"
-              : fallback;
+              : displaySeparators(fallback);
           const note = candidate
             ? explanations[candidate.basis]
             : key === "defer"
@@ -344,7 +345,7 @@ function issueCopy(issue: Issue) {
         (sources[1].article || sources[1].model || sources[1].coordinates) +
         ".",
     };
-  return { source, label: issue.label, details: issue.details };
+  return { source, label: displaySeparators(issue.label), details: displaySeparators(issue.details) };
 }
 
 export function WarningsTable({ issues }: { issues: Issue[] }) {

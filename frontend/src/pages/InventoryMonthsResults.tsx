@@ -1,3 +1,4 @@
+import { displayMessage } from "../app/displayText";
 import { StockSeriesLegend } from "../app/StockSeriesLegend";
 import { stockSeriesColors as colors } from "../config/stockSeries";
 import {
@@ -91,10 +92,10 @@ function Summary({ point }: { point: Point }) {
                   {fullMonths(g[`tim${w}`])}
                 </strong>
                 <p>
-                  База: {fullMonths(goal.base)} · Изменение: {pct(goal.change)}
+                  База: {fullMonths(goal.base)} - Изменение: {pct(goal.change)}
                 </p>
                 <p>
-                  Цель, месяцев: {range(goal.low, goal.high)} ·{" "}
+                  Цель, месяцев: {range(goal.low, goal.high)} -{" "}
                   <Status status={goal.status} />
                 </p>
               </div>
@@ -365,7 +366,7 @@ function Goals({ data, point }: { data: Analysis; point: Point }) {
                 Необходимый рост продаж, млн руб.: {interval(s.sales_change)} (
                 {interval(s.sales_rate, pct)}).
               </p>
-              {s.message && <p className="muted">{s.message}</p>}
+              {s.message && <p className="muted">{displayMessage(s.message)}</p>}
             </div>
           );
         })}

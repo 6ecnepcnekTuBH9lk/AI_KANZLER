@@ -48,6 +48,8 @@ function setup({ operation, status = "completed", record = entry, error }:
       }
       : path === base + "/items/external-key"
         ? record
+        : path.startsWith(base + "/history?")
+          ? { items: [{ id: "run", status: "completed", variants: 42, trigger: "manual" }], total: 1 }
         : path.includes("/history")
           ? { items: [{
             revision: 4, created: "2026-12-16T09:53:00Z", source: "manual", available: 1,
@@ -80,6 +82,10 @@ it("показывает показатели и источники в зада�
   const request = setup();
   expect(await screen.findByText("сопоставление выполнено")).toHaveProperty("tagName", "EM");
   expect(screen.getByText("каждые 15 минут")).toHaveProperty("tagName", "EM");
+  const journal = (await screen.findByText("История сопоставления номенклатуры")).closest<HTMLElement>(".ant-card")!;
+  expect(await within(journal).findByText("42")).toBeVisible();
+  expect(within(journal).getByLabelText("Выбрать запись 1")).toBeEnabled();
+  expect(journal.querySelector(".ant-table-row-expand-icon, .ant-table-row-expand-icon-cell")).toBeNull();
   const lines = screen.getByText("Статус:").closest(".ant-space");
   expect(Array.from(lines?.querySelectorAll("em") ?? []).map((item) => item.parentElement?.firstChild?.textContent?.trim()))
     .toEqual(["Статус:", "Последнее сопоставление:", "Справочник 1С:", "Автопроверка:",
@@ -113,7 +119,7 @@ it("открывает проблему, показывает таблицу и�
   expect(details).not.toHaveTextContent("Найти товар 1С");
   expect(details).not.toHaveTextContent("Основания:");
   expect(within(details).getByText("Сопоставимость шкал не подтверждена")).toBeInTheDocument();
-  expect(await within(details).findByText("Проверено · реквизиты")).toBeInTheDocument();
+  expect(await within(details).findByText("Проверено - реквизиты")).toBeInTheDocument();
   expect(details.querySelectorAll(".ant-table-tbody > .ant-table-row")).toHaveLength(2);
   expect(within(details).getAllByText("00042 - A-12 - Куртка - 48").length).toBeGreaterThan(1);
   fireEvent.click(await within(details).findByRole("button", { name: "Выбрать" }));

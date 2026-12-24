@@ -532,7 +532,7 @@ def test_safe_stock_http_diagnostic():
         client.close()
     error = captured.value.diagnostic()
     assert error["http_status"] == 400 and error["api_error_code"] == "BAD_REQUEST"
-    assert error["message"] == "Допустимый размер страницы — 30. Передано 100."
+    assert error["message"] == "Допустимый размер страницы - 30. Передано 100."
     assert error["request"]["query"] == {"limit": 100, "page_token_present": True}
     assert KEY not in str(error)
 

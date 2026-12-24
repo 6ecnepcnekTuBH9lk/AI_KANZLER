@@ -1,12 +1,18 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { allRows, displayUnits, format } from "./api";
+import { displaySeparators } from "./app/displayText";
 afterEach(() => vi.restoreAllMocks());
+it("меняет текстовые разделители и сохраняет символ внутри артикула", () => {
+  const label = "Склад · FBS — 134039747 – SKU–42";
+  expect(displaySeparators(label)).toBe("Склад - FBS - 134039747 - SKU–42");
+  expect(format("SKU–42", "article")).toBe("SKU–42");
+});
 it.each([
   [1.4, "1"],
   [1.5, "2"],
   [2.5, "3"],
   [-1.5, "-2"],
-  [null, "—"],
+  [null, "-"],
 ])("округляет физические единицы %s → %s", (raw, expected) => {
   expect(displayUnits(raw as number | null)).toBe(expected);
 });

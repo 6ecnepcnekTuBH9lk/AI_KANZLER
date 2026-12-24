@@ -53,7 +53,8 @@ export function salesText(value = "") {
         ? translated.charAt(0).toUpperCase() + translated.slice(1)
         : translated;
     })
-    .replace(/\s*[—·]\s*/g, " - ")
+    .replace(/\s*[\u2014\u00b7]\s*/g, " - ")
+    .replace(/\u2013/g, "-")
     .trim();
 }
 
