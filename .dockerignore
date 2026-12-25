@@ -1,4 +1,4 @@
-# KANZLER AI sha256 73a84d27d558051d08378d16a4417535752965d3b2da091df43122680464df0b
+# KANZLER AI sha256 0ffd400063ed358f5ddc0dad337559abef2df42ae499b074ecc1f0d0c62ca3c8
 **
 !.dockerignore
 !RELEASE.json
@@ -55,6 +55,7 @@
 !backend/app/modules/marketplace_analytics/stocks.py
 !backend/app/modules/marketplace_analytics/storage.py
 !backend/app/modules/marketplace_analytics/upgrade.py
+!backend/app/modules/marketplace_analytics/view_cache.py
 !backend/app/modules/marketplace_analytics/wb_controls.py
 !backend/app/modules/marketplace_analytics/wb_history.py
 !backend/app/modules/master_data/catalog.py
@@ -194,6 +195,7 @@
 !backend/app/shared/word_styles.py
 !backend/migrations/env.py
 !backend/migrations/versions/0001_initial.py
+!backup.sh
 !compose.yaml
 !deploy.env.example
 !docs/ARCHITECTURE.md
@@ -280,6 +282,7 @@
 !frontend/src/pages/WildberriesPage.tsx
 !frontend/src/pages/YandexMarketPage.tsx
 !frontend/src/pages/agedStock.ts
+!frontend/src/pages/analyticsSession.ts
 !frontend/src/pages/corporateGmroi.ts
 !frontend/src/pages/inventoryMonths.ts
 !frontend/src/pages/marketplaceDates.ts
@@ -291,8 +294,13 @@
 !frontend/src/vite-env.d.ts
 !frontend/tsconfig.json
 !frontend/vite.config.ts
+!install.sh
 !requirements.lock.txt
 !requirements.runtime.lock.txt
+!restore.sh
+!scripts/deploy.py
 !scripts/package_release.py
+!scripts/storage_probe.py
 !setup.ps1
 !start.ps1
+!update.sh

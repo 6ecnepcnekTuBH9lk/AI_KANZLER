@@ -1672,8 +1672,12 @@ input:focus-visible {
   line-height: 1.6;
 }
 
-.marketplace-change-positive { color: #416049; font-weight: 600; }
-.marketplace-change-negative { color: #9c392f; font-weight: 600; }
+:root {
+  --change-positive: #15803d;
+  --change-negative: #d32f2f;
+}
+.marketplace-change-positive { color: var(--change-positive); font-weight: 600; }
+.marketplace-change-negative { color: var(--change-negative); font-weight: 600; }
 
 .marketplace-metric-note {
   color: var(--kanzler-muted);
@@ -1954,8 +1958,8 @@ input:focus-visible {
 
 .finance-track { position: relative; height: 18px; }
 .finance-track i { position: absolute; height: 100%; border-radius: 2px; }
-.finance-track .positive { background: #547d68; }
-.finance-track .negative { background: #af6457; }
+.finance-track .positive { background: var(--change-positive); }
+.finance-track .negative { background: var(--change-negative); }
 .finance-track .total { background: #315e78; }
 .finance-track .finance-zero { height: 45px; top: -13px; border-left: 1px solid var(--kanzler-line); }
 .finance-track .finance-connector { top: 100%; height: 27px; border-left: 1px dashed #aea79e; }

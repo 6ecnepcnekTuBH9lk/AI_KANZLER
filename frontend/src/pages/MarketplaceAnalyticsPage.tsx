@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { acceptPublication, cachedView, clearAnalyticsSession, currentPublication, rememberView, updateAttempt } from "./analyticsSession";
+import { useEffect, useLayoutEffect, useState } from "react";
 import { Alert, Button, Collapse, Drawer, Empty, Input, Select, Space, Spin, Tabs } from "antd";
 import { api, isRunning, type Job } from "../api";
 import { displayMessage } from "../app/displayText";
@@ -46,14 +47,25 @@ function analyticsMessage(value: string) {
     .replace(/(?:Аналитическая )?витрина обновлена/gi, "Данные обновлены")
     .replace(/сборку витрины/gi, "обновление данных")
     .replace(/итоги витрины/gi, "итоги")
-    .replace(/витрин[а-я]*/gi, "аналитических данных")
-    .replace(/\s*МСК/g, "");
+    .replace(/витрин[а-я]*/gi, "аналитических данных");
 }
 
 export default function MarketplaceAnalyticsPage() {
   const [selectedTab, setTab] = useState("overview");
   const tab = tabs.find(([key]) => key === selectedTab)?.[0] ?? "overview";
   const [filters, setFilters] = useState<Record<string, string>>({});
+  const [page, setPage] = useState(1);
+  const [search, setSearch] = useState("");
+  const searching = search !== (filters.q ?? "");
+  useEffect(() => {
+    if (!searching) return;
+    const timer = setTimeout(() => {
+      setFilters(previous => ({ ...previous, q: search }));
+      setPage(1);
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [search, searching]);
+
   const [view, setView] = useState<{ tab: string; data: Snapshot }>();
   const [options, setOptions] = useState<Snapshot["options"]>();
   const [loaded, setLoaded] = useState<{ key: string; error?: string }>();
@@ -61,7 +73,6 @@ export default function MarketplaceAnalyticsPage() {
   const [job, setJob] = useState<Job | null>(null);
   const [jobError, setJobError] = useState("");
   const [revision, setRevision] = useState(0);
-  const [page, setPage] = useState(1);
   const [order, setOrder] = useState<Order>(initialOrder);
   const [detailError, setDetailError] = useState("");
   const [detail, setDetail] = useState<Product>();
@@ -70,30 +81,83 @@ export default function MarketplaceAnalyticsPage() {
   const args = new URLSearchParams(Object.entries({ ...filters, ...(tab === "assortment" ? order : { sort: "units" }), offset: String((page - 1) * 30) }).filter(([, val]) => val));
   const request = `${root}/snapshot/${tab}?${args}`;
   const requestKey = `${revision}:${request}`;
-  const loading = loaded?.key !== requestKey;
+  const loading = searching || loaded?.key !== requestKey;
   const error = !loading ? loaded.error : undefined;
   const snapshot = view?.data;
+
+  function refresh() {
+    clearAnalyticsSession();
+    setRevision(value => value + 1);
+  }
 
   function update(name: string, value?: string) {
     setFilters(previous => ({ ...previous, [name]: value ?? "" }));
     setPage(1);
   }
 
-  useEffect(() => {
+  useLayoutEffect(() => {
+    if (searching) return;
     const controller = new AbortController();
-    setLoaded(undefined);
+    const show = (data: Snapshot) => {
+      setView({ tab, data });
+      setLoaded({ key: requestKey });
+    };
+    const cached = cachedView(request);
+    if (cached) {
+      show(cached);
+      return;
+    }
+    const requestedVersion = currentPublication();
     void api<Snapshot>(request, { signal: controller.signal })
-      .then(data => { if (!controller.signal.aborted) { setView({ tab, data }); setLoaded({ key: requestKey }); } })
+      .then(data => {
+        if (controller.signal.aborted) return;
+        const changed = acceptPublication(data, requestedVersion === currentPublication());
+        if (data.publication && !rememberView(request, data)) {
+          setRevision(value => value + 1);
+          return;
+        }
+        updateAttempt(data);
+        show(data);
+        if (changed) setRevision(value => value + 1);
+      })
       .catch(e => { if (!controller.signal.aborted) setLoaded({ key: requestKey, error: (e as Error).message }); });
     return () => controller.abort();
-  }, [request, requestKey, tab]);
+  }, [request, requestKey, tab, searching]);
 
   useEffect(() => {
-    const controller = new AbortController();
-    void api<Snapshot>(`${root}/snapshot/filters`, { signal: controller.signal })
-      .then(data => { if (!controller.signal.aborted) setOptions(data.options); })
-      .catch(() => { if (!controller.signal.aborted) setOptions(undefined); });
-    return () => controller.abort();
+    let controller: AbortController | undefined;
+    async function verify() {
+      if (document.hidden) return;
+      controller?.abort();
+      controller = new AbortController();
+      const { signal } = controller;
+      const requestedVersion = currentPublication();
+      try {
+        const data = await api<Snapshot>(`${root}/snapshot/filters`, { signal });
+        if (signal.aborted) return;
+        const changed = acceptPublication(data, requestedVersion === currentPublication());
+        if ((data.publication?.published_at ?? "") !== currentPublication()) return;
+        setOptions(data.options);
+        if (changed) {
+          setDetail(undefined);
+          setRevision(value => value + 1);
+        } else if (data.update_attempt) {
+          updateAttempt(data);
+          setView(old => old && old.data.publication?.published_at === data.publication?.published_at
+            && JSON.stringify(old.data.update_attempt) !== JSON.stringify(data.update_attempt)
+            ? { tab: old.tab, data: { ...old.data, update_attempt: data.update_attempt, source_labels: data.source_labels } }
+            : old);
+        }
+      } catch { /* Keep the last verified options on a transient polling failure. */ }
+    }
+    void verify();
+    const timer = window.setInterval(verify, 60000);
+    window.addEventListener("focus", verify);
+    return () => {
+      controller?.abort();
+      window.clearInterval(timer);
+      window.removeEventListener("focus", verify);
+    };
   }, [revision]);
 
   useEffect(() => {
@@ -103,8 +167,20 @@ export default function MarketplaceAnalyticsPage() {
     args.set("product", detail.product);
     args.set("size", detail.size);
     args.set("exact_size", "true");
-    void api<Snapshot>(`${root}/snapshot/overview?${args}`, { signal: controller.signal })
-      .then(data => { if (!controller.signal.aborted) setDetailView(data); })
+    const key = `${root}/snapshot/overview?${args}`;
+    const cached = cachedView(key);
+    if (cached) {
+      setDetailView(cached);
+      return;
+    }
+    void api<Snapshot>(key, { signal: controller.signal })
+      .then(data => {
+        if (controller.signal.aborted) return;
+        if (acceptPublication(data) || !rememberView(key, data)) {
+          setDetail(undefined);
+          setRevision(value => value + 1);
+        } else setDetailView(data);
+      })
       .catch(error => { if (!controller.signal.aborted) setDetailError(analyticsMessage(error.message)); });
     return () => controller.abort();
   }, [detail, filters, revision]);
@@ -118,7 +194,7 @@ export default function MarketplaceAnalyticsPage() {
         if (controller.signal.aborted) return;
         setJob(current);
         if (isRunning(current)) timer = setTimeout(() => void poll(id), 1200);
-        else setRevision(value => value + 1);
+        else refresh();
       } catch (e) {
         if (!controller.signal.aborted) setJobError((e as Error).message);
       }
@@ -134,7 +210,7 @@ export default function MarketplaceAnalyticsPage() {
       const { id } = await api<{ id: string }>(`${root}/build`, { method: "POST" });
       const current = await api<Job>(`${root}/operations/${id}`);
       setJob(current);
-      if (!isRunning(current)) setRevision(value => value + 1);
+      if (!isRunning(current)) refresh();
     } catch (e) { setJobError((e as Error).message); }
     finally { setBusy(false); }
   }
@@ -165,9 +241,9 @@ export default function MarketplaceAnalyticsPage() {
       {facets.map(([key, title]) => <Select key={key} aria-label={title} value={filters[key] || undefined}
         placeholder={title} allowClear showSearch onChange={value => update(key, value)}
         options={(options?.[key] ?? []).map(value => ({ value, label: key === "category" && value === "<>" ? "Без категории" : value }))} />)}
-      <Input aria-label="Поиск по товарам" placeholder="Наименование, код или артикул" value={filters.q ?? ""}
-        onChange={event => update("q", event.target.value)} allowClear />
-      <Button onClick={() => { setFilters({}); setPage(1); }}>Сбросить</Button>
+      <Input aria-label="Поиск по товарам" placeholder="Наименование, код или артикул" value={search}
+        onChange={event => setSearch(event.target.value)} allowClear />
+      <Button onClick={() => { setSearch(""); setFilters({}); setPage(1); }}>Сбросить</Button>
     </Space>
     {snapshot?.publication && <Collapse size="small" className="marketplace-analytics-periods" items={[{ key: "periods", label: `Периоды - ${range(snapshot.period)} / ${range(snapshot.comparison)}`,
       children: <Space wrap className="marketplace-analytics-filters">{([
@@ -182,7 +258,7 @@ export default function MarketplaceAnalyticsPage() {
       key, label, children: tab === key ? <>
         {loading && <div className="gmroi-loading" role="status" aria-label="Загрузка аналитики"><Spin /></div>}
         {error && <Alert type="error" title={analyticsMessage(error)} />}
-        {content && <div hidden={loading || Boolean(error)}>{content}</div>}
+        {!loading && !error && content && <div>{content}</div>}
       </> : null,
     }))} />
     <Drawer open={Boolean(detail)} onClose={() => setDetail(undefined)} size="var(--product-panel-width)" rootClassName="marketplace-product-panel" title={detail?.name || detail?.article || "Карточка товара"}>

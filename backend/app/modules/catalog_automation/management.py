@@ -223,7 +223,7 @@ def bulk_plan(state, connector, mode, start=None, end=None):
     yesterday = today - timedelta(days=1)
     start, end = start or today - timedelta(days=14), end or yesterday
     if not date(2000, 1, 1) <= start <= end < today:
-        raise HTTPException(422, "Выберите завершенные календарные дни по Москве.")
+        raise HTTPException(422, "Выберите завершенные календарные дни.")
     selected = date_range(start, end)
     last_day = today.replace(day=1) - timedelta(days=1)
     closed = date_range(last_day.replace(day=1), last_day)

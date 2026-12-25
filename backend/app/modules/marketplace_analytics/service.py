@@ -353,7 +353,9 @@ class AnalyticsService:
     def __init__(self, state):
         self.state = state
         self.storage = Storage(state.settings.data_dir)
-        self.assortment_cache = {}
+        from .view_cache import ViewCache
+
+        self.views = ViewCache(self.storage)
 
     def recover_publication(self):
         from app.modules.catalog_automation.cycles import record_cycle
@@ -824,6 +826,9 @@ class AnalyticsService:
                 )
             )
             db.execute("INSERT OR REPLACE INTO publication VALUES(1,?)", (encode(meta),))
+            progress(96, "Готовим стандартные представления аналитики")
+            self.views.prepare(db, meta, matcher.master if matcher else None)
+        self.views.published(meta)
         return (
             {"outcome": "complete", "message": "Аналитическая витрина обновлена.", "publication": meta},
             {},

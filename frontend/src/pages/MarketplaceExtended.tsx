@@ -4,7 +4,7 @@ import { Bar, BarChart, CartesianGrid, Line, LineChart, ResponsiveContainer, Too
 import { api } from "../api";
 import { displayMessage } from "../app/displayText";
 import { KpiFlip } from "./MarketplaceKpiFaces";
-import { colors } from "./MarketplaceOverview";
+import { colors, DeferredBlock } from "./MarketplaceOverview";
 import { kinds, marketNames, number, percent, type Value } from "./marketplaceOverviewModel";
 
 type Report = Record<string, Value>;
@@ -44,10 +44,20 @@ function Delta({ now, before, points = false, inverse = false }: {
 }) {
   if (now == null || before == null || (!points && !Number(before))) return <span className="muted">-</span>;
   const diff = Number(now) - Number(before);
-  const value = points ? diff : diff * 100 / Number(before);
-  return <span className={points || !diff ? "muted" : (diff > 0) !== inverse ? "marketplace-change-positive" : "marketplace-change-negative"}>
+  const value = points ? diff : diff * 100 / Math.abs(Number(before));
+  return <span className={!diff ? "muted" : (diff > 0) !== inverse ? "marketplace-change-positive" : "marketplace-change-negative"}>
     {value > 0 ? "+" : ""}{text(value)} {points ? "п.п." : "%"}
   </span>;
+}
+
+function reachLimitation(data: ExtendedSnapshot, key: keyof Coverage) {
+  const now = data.reach?.[key], prev = data.previous_reach?.[key];
+  if (!now || !prev) return "Для сравнения нужны снимки за оба периода.";
+  if (now.day !== data.period?.end || prev.day !== data.comparison?.end)
+    return "Нет снимков на обе даты окончания периодов.";
+  if (!now.complete || !prev.complete) return "Неполное покрытие источников, количества или сопоставлений.";
+  if (!data.periods_comparable) return "Нужны равные непересекающиеся периоды.";
+  if (!prev.value) return "Предыдущее значение равно нулю.";
 }
 
 function Summary({ data }: { data: ExtendedSnapshot }) {
@@ -62,7 +72,7 @@ function Summary({ data }: { data: ExtendedSnapshot }) {
       title: saleable ? "Товары в наличии" : "Товары с ценой",
       explanation: saleable ? "Уникальная номенклатура 1С с положительным остатком хотя бы в одном канале. Резерв отдельно не прибавляем."
         : "Уникальная номенклатура 1С с опубликованной ценой. Один товар учитываем один раз независимо от размеров, валют и площадок.",
-      value: now?.value, previous: prev?.value, comparable, previousDay: prev?.day,
+      note: reachLimitation(data, key), value: now?.value, previous: prev?.value, comparable, previousDay: prev?.day,
       details: now && <>На {date(now.day)} - источников {now.sources} из {now.expected}<br />
         Сопоставлено строк {text(now.mapped)} из {text(now.positions)}
         {now.known < now.positions && <div>Количество известно для {text(now.known)} строк</div>}</>,
@@ -74,11 +84,14 @@ function Summary({ data }: { data: ExtendedSnapshot }) {
   ] as const) {
     const value = data[report]?.[field], previous = data.previous_engagement?.[report]?.[field];
     if (value == null && previous == null) continue;
-    cards.push({ title, explanation, value, previous, comparable: data.periods_comparable });
+    const note = value == null || previous == null ? "Нет полного отчета за точные границы одного из периодов."
+      : !data.periods_comparable ? "Нужны равные непересекающиеся периоды."
+      : !Number(previous) ? "Предыдущее значение равно нулю." : undefined;
+    cards.push({ title, explanation, value, previous, note, comparable: data.periods_comparable });
   }
   return !cards.length ? null : <div className="marketplace-overview-cards" data-count={cards.length}>
     {cards.map(card => <Card className="marketplace-kpi" key={card.title}>
-      <KpiFlip title={card.title} explanation={card.explanation}>
+      <KpiFlip title={card.title} explanation={card.explanation} note={card.note}>
         <Statistic title={card.title} value={text(card.value)} />
         <div className="marketplace-kpi-change"><Delta now={card.value} before={card.comparable ? card.previous : null} /></div>
         <div className="marketplace-kpi-previous">{card.previousDay ? "На " + date(card.previousDay) : "Предыдущий период"}: {text(card.previous)}</div>
@@ -131,7 +144,7 @@ function Stocks({ rows, history, days }: { rows: Stock[]; history: Stock[]; days
     <Table size="small" rowKey={stockId} dataSource={rows} scroll={{ x: 620 }} pagination={pagination} columns={[
       { title: "Источник", dataIndex: "title", sorter: (a, b) => compare(a.title, b.title) },
       { title: "Вид остатка", dataIndex: "label", render: displayMessage, sorter: (a, b) => compare(a.label, b.label) },
-      { title: "Наблюдение по Москве", dataIndex: "observed_at", render: observed, sorter: (a, b) => compare(a.observed_at, b.observed_at) },
+      { title: "Дата и время наблюдения", dataIndex: "observed_at", render: observed, sorter: (a, b) => compare(a.observed_at, b.observed_at) },
       { title: "Единицы", align: "right", render: (_, row) => text(availableUnits(row)), sorter: (a, b) => byValue(availableUnits(a), availableUnits(b)) },
     ]} />
   </Card>;
@@ -227,7 +240,7 @@ function Prices({ rows, params }: { rows: Price[]; params: Record<string, string
     <Table size="small" rowKey={priceId} dataSource={rows} scroll={{ x: 850 }} pagination={pagination} columns={[
       { title: "Площадка", render: (_, r) => platform(r), sorter: (a, b) => compare(platform(a), platform(b)) },
       { title: "Магазин или страна", render: (_, r) => r.shop || "-", sorter: (a, b) => compare(a.shop, b.shop) },
-      { title: "Наблюдение по Москве", dataIndex: "observed_at", render: observed, sorter: (a, b) => compare(a.observed_at, b.observed_at) },
+      { title: "Дата и время наблюдения", dataIndex: "observed_at", render: observed, sorter: (a, b) => compare(a.observed_at, b.observed_at) },
       { title: "Позиций", align: "right", dataIndex: "positions", render: text, sorter: (a, b) => a.positions - b.positions },
       { title: "Валюта", dataIndex: "currency", sorter: (a, b) => compare(a.currency, b.currency) },
       { title: "Минимум", align: "right", dataIndex: "minimum", render: text, sorter: (a, b) => byValue(a.minimum, b.minimum) },
@@ -266,7 +279,7 @@ function Stages({ data, report }: { data: ExtendedSnapshot; report: keyof Engage
       { title: "Предыдущий", align: "right", width: "22%", render: (_, r) => <>{show(r.previous, r.key, "#aea79e")}
         {r.rate && <div className="marketplace-metric-note">{percent(prev?.[r.rate])}</div>}</> },
       { title: "Изменение", align: "right", render: (_, r) => <>
-        <Delta now={r.current} before={data.periods_comparable ? r.previous : null} points={r.key === "cost_share"} inverse={r.key === "cancellations"} />
+        <Delta now={r.current} before={data.periods_comparable ? r.previous : null} points={r.key === "cost_share"} inverse={r.key === "cancellations" || r.key === "cost_share"} />
         {r.rate && <div className="marketplace-metric-note"><Delta points now={now?.[r.rate]} before={data.periods_comparable ? prev?.[r.rate] : null} /></div>}
       </> },
     ]} />
@@ -312,6 +325,13 @@ function Operations({ data }: { data: ExtendedSnapshot }) {
 function Limitations({ data }: { data: ExtendedSnapshot }) {
   const notes: string[] = [];
   const market = data.selected_market;
+  for (const key of ["stock", "price"] as const) {
+    const reason = reachLimitation(data, key);
+    if (reason && (data.reach?.[key] || data.previous_reach?.[key]))
+      notes.push((key === "stock" ? "Наличие" : "Цены") + " - " + reason);
+  }
+  if (hasValues(data.boost) && !hasValues(data.previous_engagement?.boost))
+    notes.push("Нет отчета по бусту за точный период сравнения.");
   if (!data.stocks?.length) notes.push("Для выбранных дат и фильтров нет снимка остатков.");
   else {
     if (data.stocks.some(r => r.known < r.positions)) notes.push("Часть складских количеств неизвестна. Неполные итоги скрыты.");
@@ -345,16 +365,16 @@ export function Extended({ data, priceParams }: { data: ExtendedSnapshot; priceP
     .filter(key => hasValues(data[key]) || hasValues(data.previous_engagement?.[key]));
   return <div className="marketplace-analytics-stack marketplace-extended">
     <Summary data={data} />
-    <div className="extended-pair">
+    <DeferredBlock><div className="extended-pair">
       {!!data.stocks?.length && <Stocks rows={data.stocks} history={data.stock_history ?? []} days={data.observation_days ?? []} />}
       {!!data.listed_prices?.length && <Prices rows={data.listed_prices} params={priceParams} />}
-    </div>
-    <div className="extended-pair">{reports.map(key => <Stages key={key} data={data} report={key} />)}</div>
-    <div className="extended-pair">
+    </div></DeferredBlock>
+    <DeferredBlock><div className="extended-pair">{reports.map(key => <Stages key={key} data={data} report={key} />)}</div></DeferredBlock>
+    <DeferredBlock><div className="extended-pair">
       {!!data.sizes?.length && <Demand label="Размер" rows={data.sizes.map(r => ({ name: r.size, units: r.units }))} />}
       {!!data.collections?.length && <Demand label="Коллекция" rows={data.collections.map(r => ({ name: r.collection, units: r.units }))} />}
-    </div>
-    <div className="extended-pair"><Operations data={data} /></div>
+    </div></DeferredBlock>
+    <DeferredBlock><div className="extended-pair"><Operations data={data} /></div></DeferredBlock>
     <Limitations data={data} />
   </div>;
 }

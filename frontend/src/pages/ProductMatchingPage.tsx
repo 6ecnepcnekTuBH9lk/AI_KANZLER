@@ -213,7 +213,6 @@ function Summary({ view, reload }: { view?: Overview; reload: () => void }) {
             { title: "Дата каталога", render: (_, row) => dateValue(row.received) },
           ]} />
       ) : <Empty description="Результатов сопоставления пока нет" />}
-      {view && <MatchingHistory revision={[view.last, view.operation?.id, view.last_check_at, view.state].join(":")} />}
     </Space>
   );
 }
@@ -503,6 +502,9 @@ export default function ProductMatchingPage() {
         { key: "overview", label: "Обзор", children: <Summary view={view} reload={reload} /> },
         { key: "mappings", label: "Соответствия", children: tab === "mappings" ? <Products issues={false} view={view} refresh={tableRevision} open={setRecord} /> : null },
         { key: "issues", label: "Проблемы", children: tab === "issues" ? <Products issues view={view} refresh={tableRevision} open={setRecord} /> : null },
+        { key: "history", label: "История", children: tab === "history" && (
+          <MatchingHistory revision={[view?.last, view?.operation?.id, view?.last_check_at, view?.state].join(":")} />
+        ) },
       ]} />
       {record && <MappingDetail key={record} id={record} labels={view?.labels ?? noLabels} sourceRevision={sourceRevision}
         close={() => setRecord(undefined)} reload={reload} />}

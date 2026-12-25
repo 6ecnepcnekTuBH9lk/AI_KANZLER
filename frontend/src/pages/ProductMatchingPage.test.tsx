@@ -49,7 +49,10 @@ function setup({ operation, status = "completed", record = entry, error }:
       : path === base + "/items/external-key"
         ? record
         : path.startsWith(base + "/history?")
-          ? { items: [{ id: "run", status: "completed", variants: 42, trigger: "manual" }], total: 1 }
+          ? { items: [
+            { id: "run", status: "completed", variants: 42, trigger: "manual" },
+            { id: "run2", status: "completed", variants: 13, trigger: "automatic" },
+          ], total: 26 }
         : path.includes("/history")
           ? { items: [{
             revision: 4, created: "2026-12-16T09:53:00Z", source: "manual", available: 1,
@@ -68,10 +71,10 @@ function setup({ operation, status = "completed", record = entry, error }:
   return fetch;
 }
 
-it("показывает ход фоновой операции и три вкладки", async () => {
+it("показывает ход фоновой операции и четыре вкладки", async () => {
   setup({ status: "running", operation: { status: "running", progress: 35, message: "Поиск по штрихкодам справочника 1С" } });
   expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual([
-    "Обзор", "Соответствия", "Проблемы",
+    "Обзор", "Соответствия", "Проблемы", "История",
   ]);
   expect(await screen.findByText("Поиск по штрихкодам справочника 1С")).toBeVisible();
   expect(screen.getByText("выполняется сопоставление...")).toHaveProperty("tagName", "EM");
@@ -82,10 +85,6 @@ it("показывает показатели и источники в зада�
   const request = setup();
   expect(await screen.findByText("сопоставление выполнено")).toHaveProperty("tagName", "EM");
   expect(screen.getByText("каждые 15 минут")).toHaveProperty("tagName", "EM");
-  const journal = (await screen.findByText("История сопоставления номенклатуры")).closest<HTMLElement>(".ant-card")!;
-  expect(await within(journal).findByText("42")).toBeVisible();
-  expect(within(journal).getByLabelText("Выбрать запись 1")).toBeEnabled();
-  expect(journal.querySelector(".ant-table-row-expand-icon, .ant-table-row-expand-icon-cell")).toBeNull();
   const lines = screen.getByText("Статус:").closest(".ant-space");
   expect(Array.from(lines?.querySelectorAll("em") ?? []).map((item) => item.parentElement?.firstChild?.textContent?.trim()))
     .toEqual(["Статус:", "Последнее сопоставление:", "Справочник 1С:", "Автопроверка:",
@@ -201,4 +200,35 @@ it.each(["manual", "ambiguous", "not_found"])("скрывает основани
   expect(details).not.toHaveTextContent("Основания:");
   expect(details).not.toHaveTextContent("Исправить соответствие");
   expect(Boolean(within(details).queryByText("Кандидаты 1С не найдены."))).toBe(status !== "manual");
+});
+
+it("загружает историю запусков только на отдельной вкладке", async () => {
+  const request = setup();
+  await screen.findByText("сопоставление выполнено");
+  const history = () => request.mock.calls.filter(([url]) => url.startsWith(base + "/history?"));
+  expect(history()).toHaveLength(0);
+  expect(screen.queryByText("История сопоставления номенклатуры")).toBeNull();
+  fireEvent.click(screen.getByRole("tab", { name: "История" }));
+  const journal = (await screen.findByText("История сопоставления номенклатуры")).closest<HTMLElement>(".ant-card")!;
+  expect(await within(journal).findByText("42")).toBeVisible();
+  expect(within(journal).getByLabelText("Выбрать запись 1")).toBeEnabled();
+  expect(journal.querySelector(".ant-table-row-expand-icon, .ant-table-row-expand-icon-cell")).toBeNull();
+  expect(history()).toHaveLength(1);
+  const remove = within(journal).getByRole("button", { name: "Удалить выбранные" });
+  expect(remove).toBeDisabled();
+  fireEvent.click(within(journal).getByLabelText("Выбрать запись 1"));
+  expect(remove).toBeEnabled();
+  fireEvent.click(within(journal).getByLabelText("Выбрать запись 2"));
+  fireEvent.click(within(journal).getByText("Удалить выбранные (2)"));
+  const dialog = await screen.findByRole("dialog");
+  fireEvent.click(within(dialog).getByRole("button", { name: "Удалить" }));
+  await waitFor(() => expect(request).toHaveBeenCalledWith("/api/journals/matching", expect.objectContaining({
+    method: "DELETE", body: JSON.stringify({ ids: ["run", "run2"] }),
+  })));
+  await waitFor(() => expect(history()).toHaveLength(2));
+  fireEvent.click(within(journal).getByTitle("2"));
+  await waitFor(() => expect(history().at(-1)?.[0]).toContain("offset=25"));
+  expect(within(journal).getByRole("button", { name: "Очистить историю" })).toBeEnabled();
+  fireEvent.click(screen.getByRole("tab", { name: "Обзор" }));
+  expect(screen.queryByText("История сопоставления номенклатуры")).toBeNull();
 });

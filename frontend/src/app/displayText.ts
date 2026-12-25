@@ -3,6 +3,9 @@ export function displaySeparators(value: string): string {
 }
 
 export function displayMessage(value: string): string {
-  return displaySeparators(value).replaceAll("\u0451", "е").replaceAll("\u0401", "Е")
+  return displaySeparators(value)
+    .replace(/Наблюдение по Москве/gi, "Дата и время наблюдения")
+    .replace(/(?:^|\s+)\(?(?:МСК|по Москве|по московскому времени|московское время)\)?(?=$|[.,!?\s)])/gi, "")
+    .replaceAll("\u0451", "е").replaceAll("\u0401", "Е")
     .replace(/(?<=\d)[\u2013\u2014](?=\d)/g, "-");
 }

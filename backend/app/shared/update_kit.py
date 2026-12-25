@@ -16,7 +16,11 @@ HISTORY = "backend/app/private/marketplace-v1.bundle"
 HISTORY_DIGEST = "2c5f688ed27998292485ff90dec22cba295e5dc2e65d4a9ceb0b47e320860bf9"
 MAX_BYTES = 32 * 1024 * 1024
 TIMEOUT = 30
+COMMANDS = ["install.sh", "update.sh", "backup.sh", "restore.sh"]
 REQUIRED = {
+    *COMMANDS,
+    "scripts/deploy.py",
+    "scripts/storage_probe.py",
     "Dockerfile",
     "compose.yaml",
     "deploy.env.example",
@@ -156,7 +160,7 @@ def read_kit(root, expected, start):
             raise InvalidKit
         data = read_file(root, name, remaining)
         remaining -= len(data)
-        files[name] = data
+        files[name] = normalized(name, data) if name in COMMANDS else data
     if digest(files.get(HISTORY, b"")) != HISTORY_DIGEST or build_list(files) != expected:
         raise InvalidKit
     files[LIST] = read_file(root, LIST, 128 * 1024)
@@ -168,7 +172,13 @@ def read_kit(root, expected, start):
 def installed_commit(root, files):
     if (root / MANIFEST).exists():
         meta = json.loads(read_file(root, MANIFEST, 512 * 1024))
-        if not isinstance(meta, dict) or meta.get("files") != inventory(files):
+        if (
+            not isinstance(meta, dict)
+            or meta.get("format") != 2
+            or meta.get("deployment") != deployment()
+            or meta.get("build_sha256") != files[LIST].splitlines()[0].split()[-1].decode()
+            or meta.get("files") != inventory(files)
+        ):
             raise InvalidKit
         commit = meta.get("git_commit")
         if commit is not None and not re.fullmatch(r"[0-9a-f]{40}", str(commit)):
@@ -204,6 +214,10 @@ def installed_commit(root, files):
     return commit
 
 
+def deployment():
+    return {"scripts": COMMANDS, "data_dir": "/data", "backup_format": 1}
+
+
 def archive(root: Path, expected: bytes):
     start = monotonic()
     files = read_kit(root, expected, start)
@@ -214,7 +228,8 @@ def archive(root: Path, expected: bytes):
     now = datetime.now(UTC)
     build = expected.splitlines()[0].split()[-1].decode()
     meta = {
-        "format": 1,
+        "format": 2,
+        "deployment": deployment(),
         "version": version,
         "created_at": now.isoformat(),
         "git_commit": commit,
@@ -222,7 +237,7 @@ def archive(root: Path, expected: bytes):
         "internal_only": True,
         "purpose": "KANZLER AI installation and update",
         "migrations": {"alembic": "0001", "marketplace": 1},
-        "requirements": "Docker Linux, persistent /data or Windows Python 3.12+, Node 22.13 (22.x) or 24+",
+        "requirements": "Local Docker Linux, Python 3.9+, OpenSSL, persistent /data or Windows Python 3.12+, Node 22.13 (22.x) or 24+",
         "files": inventory(files),
     }
     files[MANIFEST] = (json.dumps(meta, ensure_ascii=False, indent=2) + "\n").encode()

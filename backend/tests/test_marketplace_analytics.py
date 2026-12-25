@@ -1,4 +1,5 @@
 import json
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from hashlib import sha256
@@ -11,7 +12,9 @@ from app.main import create_app
 from app.modules.catalog_automation.service import ANALYTICS_SCHEDULES, CatalogScheduler, period
 from app.modules.marketplace_analytics.domain import HistoricalCosts, finance_metrics, windows
 from app.modules.marketplace_analytics.inputs import wb_archive_pages
+from app.modules.marketplace_analytics.overview import comparison
 from app.modules.marketplace_analytics.storage import published
+from app.modules.marketplace_analytics.view_cache import STANDARD, SharedCache, ViewCache
 from app.shared.marketplaces.ozon.client import Response
 from app.shared.marketplaces.ozon.sources import analytics_by_dimension
 from app.shared.models import (
@@ -719,3 +722,135 @@ def test_overview_compares_confirmed_ruble_amounts_without_converting_other_curr
     assert view["changes"]["order_amount"] == 50
     assert view["current"]["metric_status"]["order_amount"]["complete"] == []
     assert view["current"]["metric_status"]["order_amount"]["comparable"] == ["wb"]
+
+
+def test_shared_cache_one_computation_budget_and_retry():
+    cache = SharedCache(6)
+    started, ready = Event(), Event()
+    calls = []
+
+    def compute():
+        calls.append(1)
+        started.set()
+        assert ready.wait(5)
+        return b"abc"
+
+    with ThreadPoolExecutor(20) as pool:
+        requests = [pool.submit(cache.get_or_build, ("v", 1, "a"), compute) for _ in range(20)]
+        assert started.wait(5)
+        ready.set()
+        assert [request.result() for request in requests] == [b"abc"] * 20
+    assert calls == [1]
+    with pytest.raises(InterruptedError):
+        cache.get_or_build(("v", 1, "b"), lambda: (_ for _ in ()).throw(InterruptedError()))
+    assert not cache.pending
+    for name in ("b", "a", "c"):
+        cache.get_or_build(("v", 1, name), lambda: b"123")
+    assert list(cache.entries) == [("v", 1, "a"), ("v", 1, "c")]
+    assert cache.used == 6
+    cache.retain(("v", 2))
+    assert cache.used == 0
+
+
+def test_standard_views_restart_wal_failed_publication_and_refresh(platform, monkeypatch):
+    state, client = platform
+    service = state.marketplace_analytics
+
+    def feed(count):
+        start = "2026-12-10"
+        entry = {
+            "product": {"nmId": 7},
+            "statistic": {"selected": {"period": {"start": start, "end": END}, "openCount": count}},
+        }
+        export(state, WB_DIAGNOSTIC_MODULE, "sales_funnel",
+               [{"response": {"data": {"products": [entry]}}}], start=start, end=END)
+
+    feed(50)
+    assert build(client)["status"] == "completed"
+    with service.storage.snapshot() as db:
+        meta = published(db)
+        assert db.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
+    service.views = ViewCache(service.storage)
+    views = service.views
+    url = f"{ROOT}/snapshot/extended"
+    with monkeypatch.context() as patch:
+        patch.setattr("app.modules.marketplace_analytics.view_cache.snapshot", lambda *_a, **_kw: pytest.fail("cache miss"))
+        for tab in STANDARD:
+            assert views.path(meta, tab).is_file()
+            assert client.get(f"{ROOT}/snapshot/{tab}").json()["publication"]["published_at"] == meta["published_at"]
+        before = client.get(url).json()
+        assert before["wb_funnel"]["opens"] == 50
+        assert before["previous_engagement"]["wb_funnel"] is None
+    views.path(meta, "extended").write_bytes(b"interrupted")
+    service.views = ViewCache(service.storage)
+    assert client.get(url).json() == before
+    assert service.views.load(views.path(meta, "extended"))
+    feed(75)
+    entered, finish = Event(), Event()
+
+    def interrupt(*args):
+        entered.set()
+        assert finish.wait(6)
+        raise InterruptedError()
+
+    with monkeypatch.context() as patch, ThreadPoolExecutor(1) as pool:
+        patch.setattr(service.views, "prepare", interrupt)
+        writing = pool.submit(build, client)
+        try:
+            assert entered.wait(6)
+            assert client.get(url).json() == before
+        finally:
+            finish.set()
+        assert writing.result()["status"] != "completed"
+    assert client.get(url).json() == before
+    assert build(client)["status"] == "completed"
+    after = client.get(url).json()
+    assert after["publication"]["published_at"] != meta["published_at"]
+    assert after["wb_funnel"]["opens"] == 75
+    assert not views.path(meta, "extended").exists()
+
+
+def test_comparison_checks_scope_without_using_list_order():
+    def period(value, included, comparable, basis="operational"):
+        state = {"included": included, "comparable": comparable, "basis": dict.fromkeys(included, basis)}
+        return {"mup": value, "metric_status": {"mup": state}}
+
+    now = period("2.051", ["wb", "ozon"], ["wb", "ozon"])
+    prev = period("2.119", ["ozon", "wb"], ["ozon", "wb"])
+    assert comparison(now, prev, True, ["mup"])["mup"]["absolute"] == Decimal("-0.068")
+    prev["metric_status"]["mup"]["comparable"] = ["wb"]
+    blocked = comparison(now, prev, True, ["mup"])["mup"]
+    assert blocked["absolute"] is None and "предыдущий период - Ozon" in blocked["reason"]
+    other = period("2", ["wb"], ["wb"])
+    assert "состав" in comparison(now, other, True, ["mup"])["mup"]["reason"]
+    assert "база" in comparison(other, period("2", ["wb"], ["wb"], "report"), True, ["mup"])["mup"]["reason"]
+
+
+def test_reach_uses_period_closes_even_after_new_morning_snapshot(platform):
+    state, client = platform
+    credential = state.connections.lamoda_credentials(create=True)["fbo"]
+    for day, amount in (("2026-12-09", 2), (END, 3), ("2026-12-17", 4)):
+        stock = {"sku": "LM-1", "lamodaSku": "LM-1", "warehouseCode": "test", "quantity": amount}
+        export(
+            state, LAMODA_DIAGNOSTIC_MODULE, "stocks_market",
+            [{"scope": {"model": "FBO", "seller_id": credential.seller_id, "primary": True},
+              "response": {"stocks": [stock]}}],
+            models=["fbo"], _revisions={"fbo": credential.revision}, received_at=day + "T05:30:00+03:00",
+        )
+    assert build(client)["status"] == "completed"
+    result = client.get(f"{ROOT}/snapshot/extended?market=lamoda").json()
+    assert result["previous_reach"]["stock"]["day"] == "2026-12-09"
+    assert result["reach"]["stock"]["day"] == END
+    assert result["stocks"][0]["units"] == 4
+
+
+def test_empty_previous_period_distinguishes_zero_from_low_coverage():
+    state = {"included": ["ozon"], "comparable": ["ozon"]}
+    paid = {**state, "cost_coverage": {"line_coverage": 100, "amount_coverage": 100}}
+    empty = {**state, "operations": {"total": 0}}
+    missing = {"included": [], "reasons": ["Знаменатель коэффициента равен нулю или отрицателен."]}
+    current = {"cost": "20", "mup": "2.15", "metric_status": {"cost": paid, "mup": paid}}
+    previous = {"cost": "0", "mup": None, "metric_status": {"cost": empty, "mup": missing}}
+    details = comparison(current, previous, True, ["cost", "mup"])
+    assert details["cost"]["relative"] is None and "нулевой базы" in details["cost"]["reason"]
+    assert details["mup"]["absolute"] is None and "предыдущем периоде себестоимость" in details["mup"]["reason"]

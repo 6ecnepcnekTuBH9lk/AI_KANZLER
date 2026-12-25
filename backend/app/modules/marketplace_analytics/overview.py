@@ -101,7 +101,7 @@ def period_values(market, finance, order=None, shop=""):
         if partial and key in {"profit", "ros"}:
             reasons.append("Оцененная реализация и себестоимость; все сверенные расходы площадки учтены полностью.")
         if key not in {"profit", "ros"}:
-            reasons = [reason for reason in reasons if not reason.startswith("Итог расходов")]
+            reasons = [reason for reason in reasons if not reason.startswith(("Итог расходов", "Общие расходы площадки"))]
         if key in {"net_sales", "net_units"}:
             reasons = [reason for reason in reasons if not reason.startswith("Себестоимость")]
         if not known and key == "net_units":
@@ -224,12 +224,41 @@ def comparison(current, previous, comparable, keys=KEYS):
             reason = "Нужны непересекающиеся периоды равной длины."
         elif now is None or before is None or not a["included"]:
             reason = "Показатель недоступен в одном из периодов."
-        elif a["included"] != b["included"] or a.get("basis") != b.get("basis"):
-            reason = "Различаются состав площадок или база реализации."
-        elif a["included"] != a["comparable"] or b["included"] != b["comparable"]:
-            reason = "Недостаточное покрытие операций или оборота."
+            for state, label in ((a, "текущем"), (b, "предыдущем")):
+                if key in {"mup", "ros"} and any(
+                    "Знаменатель коэффициента" in text for text in state.get("reasons", ())
+                ):
+                    base = "себестоимость" if key == "mup" else "чистые продажи"
+                    reason = f"В {label} периоде {base} - ноль или отрицательное значение."
+                    break
+            if key in {"profit", "ros"} and any(
+                "Общие расходы площадки" in message
+                for state in (a, b) for message in state.get("reasons", ())
+            ):
+                reason = "Общие расходы площадки не распределяются по товарам и магазинам."
+        elif set(a["included"]) != set(b["included"]) or a.get("basis") != b.get("basis"):
+            different = set(a["included"]) ^ set(b["included"])
+            if different:
+                reason = "Различается состав площадок - " + ", ".join(MARKETS.get(m, m) for m in sorted(different))
+            else:
+                reason = "Различается база реализации - оперативная и отчетная."
+        elif set(a["included"]) != set(a["comparable"]) or set(b["included"]) != set(b["comparable"]):
+            causes = []
+            for label, state in (("текущий", a), ("предыдущий", b)):
+                missing = set(state["included"]) - set(state["comparable"])
+                if missing:
+                    causes.append(label + " период - " + ", ".join(MARKETS.get(m, m) for m in sorted(missing)))
+            rule = "Недостаточное покрытие операций или оборота" if key in ORDER_KEYS else (
+                "Покрытие операций или оборота ниже 95% либо неизвестно"
+            )
+            reason = rule + " (" + ", ".join(causes) + ")."
         elif not comparable_coverage(a.get("cost_coverage"), b.get("cost_coverage")):
-            reason = "Для сравнения нужно покрытие операций и оборота от 95% с разницей до 5 п.п."
+            if b.get("operations", {}).get("total") == 0 and not before:
+                reason = "В предыдущем периоде нет операций. Процент от нулевой базы не рассчитывается."
+            elif a.get("operations", {}).get("total") == 0 and not now:
+                reason = "В текущем периоде нет операций для сравнения покрытия."
+            else:
+                reason = "Для сравнения нужно покрытие операций и оборота от 95% с разницей до 5 п.п."
         absolute = relative = None
         if not reason:
             with localcontext(prec=48):

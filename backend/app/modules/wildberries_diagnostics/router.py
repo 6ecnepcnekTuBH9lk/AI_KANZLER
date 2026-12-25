@@ -57,7 +57,7 @@ class DownloadRequest(BaseModel):
         start = self.start or today - timedelta(days=7)
         end = self.end or today - timedelta(days=1)
         if start > end or end >= today:
-            raise HTTPException(422, "Выберите завершенные календарные дни по Москве.")
+            raise HTTPException(422, "Выберите завершенные календарные дни.")
         for source in (source for source in sources if source in dated):
             floor = history_floor(source, today)
             from_day = end if source in STATISTICS and self.mode == "trial" else start

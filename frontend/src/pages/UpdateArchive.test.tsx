@@ -19,6 +19,9 @@ it("скачивает проверенный ZIP один раз и блоки�
   });
   render(<UpdateArchive version="0.1.0" />);
   const button = screen.getByRole("button", { name: "Сформировать архив для обновления" });
+  const row = screen.getByText("Версия 0.1.0").closest(".ant-space");
+  expect(row).toHaveClass("ant-space-horizontal", "ant-space-align-center");
+  expect(row).toContainElement(button);
   fireEvent.click(button);
   fireEvent.click(button);
   expect(button).toBeDisabled();

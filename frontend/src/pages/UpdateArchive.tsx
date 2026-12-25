@@ -48,14 +48,14 @@ export function UpdateArchive({ version }: { version?: string }) {
 
   return (
     <Card title="Обновление приложения">
-      <Space orientation="vertical" size="middle">
+      <Space align="center" size="middle" wrap>
         {version && <Typography.Text>Версия {version}</Typography.Text>}
         <Button type="primary" loading={loading} disabled={loading} onClick={download}>
           Сформировать архив для обновления
         </Button>
-        {loading && <OperationProgress active />}
-        {error && <Alert title={error} type="error" showIcon />}
       </Space>
+      {loading && <OperationProgress active />}
+      {error && <Alert title={error} type="error" showIcon />}
     </Card>
   );
 }

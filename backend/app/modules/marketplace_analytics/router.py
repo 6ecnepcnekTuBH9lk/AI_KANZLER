@@ -1,13 +1,16 @@
+import json
 from typing import Annotated, Literal
 
 from app.shared.administration import same_origin
 from app.shared.api import history_page, job_payload, require_job
 from app.shared.models import MARKETPLACE_ANALYTICS_MODULE, Job, Setting
-from fastapi import APIRouter, Depends, Query, Request
+from fastapi import APIRouter, Depends, Query, Request, Response
+from fastapi.responses import JSONResponse
 from sqlalchemy import select
 
 from .inputs import SOURCES
 from .queries import Filters, PriceFilters, snapshot
+from .storage import published
 
 router = APIRouter(prefix="/api/marketplace-analytics", dependencies=[Depends(same_origin)])
 
@@ -20,14 +23,21 @@ def read(
 ):
     from app.modules.catalog_automation.service import ALL_SCHEDULES, SETTINGS_KEY
 
-    with request.app.state.sessions() as db:
-        setting = db.get(Setting, SETTINGS_KEY)
-        required = [key for key, row in (setting.value if setting else {}).items() if key in ALL_SCHEDULES and row.get("enabled")]
-    with request.app.state.marketplace_analytics.storage.snapshot() as db:
+    service = request.app.state.marketplace_analytics
+    with service.storage.snapshot() as db:
+        meta = published(db)
+        required = []
+        if meta and "source_dependencies" not in meta:
+            with request.app.state.sessions() as session:
+                setting = session.get(Setting, SETTINGS_KEY)
+                required = [key for key, row in (setting.value if setting else {}).items()
+                            if key in ALL_SCHEDULES and row.get("enabled")]
         matching = request.app.state.matching
-        result = snapshot(db, filters, tab, required_sources=required,
-                          master=matching.master if matching else None,
-                          assortment_cache=request.app.state.marketplace_analytics.assortment_cache)
+        body = (service.views.render(db, meta, filters, tab, required, matching.master if matching else None)
+                if meta else b'{"publication":null}')
+
+    # A blocked attempt can change independently of the last successful publication.
+    result = {}
     with request.app.state.sessions() as db:
         latest = db.scalar(
             select(Job)
@@ -40,7 +50,9 @@ def read(
                 "day": latest.options.get("today"),
                 "missing_sources": latest.result.get("missing_sources", {}),
             }
-    keys = set((result.get("publication") or {}).get("source_failures", ())) | set(
+    if required:
+        meta = json.loads(body)["publication"]
+    keys = set((meta or {}).get("source_failures", ())) | set(
         (result.get("update_attempt") or {}).get("missing_sources", {})
     )
     if keys:
@@ -54,7 +66,11 @@ def read(
             else key
             for key in sorted(keys)
         }
-    return result
+    if result:
+        body = body[:-1] + b"," + JSONResponse(result).body[1:]
+    return Response(
+        body, media_type="application/json", headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"}
+    )
 
 
 @router.get("/price-history")

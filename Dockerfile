@@ -20,6 +20,7 @@ ENV PATH="/opt/kanzler/bin:${PATH}" \
     PYTHONUNBUFFERED=1 \
     KANZLER_DATA_DIR=/data
 WORKDIR /app
+LABEL ai.kanzler.application="platform"
 RUN groupadd --gid 10001 kanzler \
     && useradd --uid 10001 --gid kanzler --no-create-home kanzler \
     && install -d -o kanzler -g kanzler /data /exchange

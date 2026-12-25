@@ -1,4 +1,6 @@
 import json
+from contextlib import contextmanager
+from contextvars import ContextVar
 from decimal import Decimal, localcontext
 
 from app.modules.master_data.catalog import text_order
@@ -290,7 +292,31 @@ def finance_window(db, market, span):
     return kinds, source, covered_days, required_days
 
 
+# Reuse the same report only inside one publication transaction. Detailed reports
+# are computed first and include everything consumed by the KPI projections.
+_prepared = ContextVar("prepared_finance", default=None)
+
+
+@contextmanager
+def reuse_reports():
+    token = _prepared.set({})
+    try:
+        yield
+    finally:
+        _prepared.reset(token)
+
+
 def report_finance(db, filters, span, *, include_details=True):
+    prepared = _prepared.get()
+    if prepared is None:
+        return _report_finance(db, filters, span, include_details=include_details)
+    key = (db, span, tuple(filters.model_dump().items()))
+    if key not in prepared:
+        prepared[key] = _report_finance(db, filters, span, include_details=True)
+    return prepared[key]
+
+
+def _report_finance(db, filters, span, *, include_details):
     kinds, source, covered_days, required_days = finance_window(db, filters.market, span)
     lamoda = kinds == LAMODA_KINDS
     operational = lamoda or kinds == YANDEX_KINDS
@@ -375,6 +401,9 @@ def report_finance(db, filters, span, *, include_details=True):
             if reversed_dates:
                 reasons.append(f"У {reversed_dates} строк возврата дата доставки позже даты финансового возврата. Историческая стоимость требует уточнения.")
 
+    detailed_scope = any(getattr(filters, key) for key in (
+        "q", "product", "article", "category", "brand", "collection", "size", "shop"
+    ))
     components = (
         [
             dict(row)
@@ -385,7 +414,7 @@ def report_finance(db, filters, span, *, include_details=True):
                 args,
             )
         ]
-        if include_details or filters.market in {"wb", "ozon", "yandex"}
+        if include_details or (not detailed_scope and filters.market in {"wb", "ozon", "yandex"})
         else []
     )
     with localcontext(prec=48):
@@ -414,6 +443,9 @@ def report_finance(db, filters, span, *, include_details=True):
         reasons.append(
             "Итог расходов не сверился либо для этого источника или разреза отсутствует подтвержденный состав услуг и НДС."
         )
+    if detailed_scope and expenses is None:
+        reasons.append("Общие расходы площадки не распределяются по товарам и магазинам. "
+                       "Полный состав расходов в выбранном разрезе не подтвержден.")
     net_units = None
     net_market_units = None
     if full and not review_needed and (domain_rows or empty_scope) and all(

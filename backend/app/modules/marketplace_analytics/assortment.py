@@ -215,14 +215,18 @@ def page(rows, filters):
 
 
 def assortment(db, filters, current, previous, bounds, coverage, legacy, publication, master, cache):
-    # A single immutable filtered set per application. Sorting never changes the cached order.
+    # Sort and paginate a new list. Shared rows remain immutable.
     params = filters.model_dump(exclude={"sort", "direction", "limit", "offset"})
     key = (publication.get("id"), publication["published_at"], tuple(params.items()))
-    saved = cache.get(key) if cache is not None else None
-    if saved is None:
-        saved = build_rows(db, filters, current, previous, bounds, coverage, legacy, publication, master)
-        if cache is not None:
-            cache.clear()
-            cache[key] = saved
-    rows, summary = saved
+    def build():
+        return build_rows(db, filters, current, previous, bounds, coverage, legacy, publication, master)
+
+    if cache is None:
+        rows, summary = build()
+    elif isinstance(cache, dict):
+        if key not in cache:
+            cache[key] = build()
+        rows, summary = cache[key]
+    else:
+        rows, summary = cache.get_or_build(key, build)
     return {"current": summary, **page(rows, filters)}

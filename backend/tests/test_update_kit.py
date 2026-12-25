@@ -30,9 +30,16 @@ def source(tmp_path, monkeypatch):
 
 def test_install_and_repackage_without_git(source, tmp_path):
     target = tmp_path / "upgrade"
+    for name in ["data/database/platform.db", ".env", "backup.tar", "deploy.env", "secrets/key", "data/results/api.json"]:
+        path = source / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"not-for-release")
     label, data = kit.archive(source, kit.read_list(source))
     with ZipFile(io.BytesIO(data)) as package:
         meta = json.loads(package.read(kit.MANIFEST))
+        assert meta["format"] == 2 and meta["deployment"]["backup_format"] == 1
+        assert set(kit.COMMANDS + ["scripts/deploy.py", "scripts/storage_probe.py", kit.HISTORY]) <= set(package.namelist())
+        assert all(b"not-for-release" not in package.read(name) for name in package.namelist())
         assert meta["git_commit"] is None
         assert meta["version"] == "0.1.0"
         assert package.testzip() is None

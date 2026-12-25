@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { memo, useEffect, useRef, useState, type ReactNode } from "react";
 import { Card, Empty, Segmented, Select, Space, Statistic, Table } from "antd";
 import type { TableColumnsType } from "antd";
 import { Bar, BarChart, CartesianGrid, Legend, Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
@@ -42,8 +42,10 @@ function MetricValue({ values, metric }: { values?: Values; metric: Metric }) {
 }
 
 export function Change({ metric, value, detail }: { metric: Metric; value?: Value; detail?: Comparison[Metric] }) {
-  const absolute = value == null && detail?.absolute != null;
-  const change = absolute ? detail.absolute : value;
+  const ratio = metric === "mup" || metric === "ros";
+  const relative = detail?.relative ?? value;
+  const absolute = !ratio && relative == null && detail?.absolute != null;
+  const change = ratio ? detail?.absolute ?? value : absolute ? detail.absolute : relative;
   if (change == null || detail?.reason) return <span className="muted">-</span>;
   const amount = Number(change);
   const unit = metric === "ros" ? "п.п." : absolute ? definitions[metric].unit : "%";
@@ -81,7 +83,7 @@ export function KpiCards({ data, fields = metrics, product = false }: {
         </div>}
       </>;
       return <Card key={metric} className="marketplace-kpi">
-        <KpiFaces metric={metric} info={info} product={product}>{content}</KpiFaces>
+        <KpiFaces comparison={data.comparison_details?.[metric]?.reason} metric={metric} info={info} product={product}>{content}</KpiFaces>
       </Card>;
     })}
   </div>;
@@ -220,17 +222,31 @@ function Categories({ data, platforms }: { data: OverviewSnapshot; platforms: st
   </Card>;
 }
 
-export function Overview({ data, product = false }: { data: OverviewSnapshot; product?: boolean }) {
+export function DeferredBlock({ children }: { children: ReactNode }) {
+  const host = useRef<HTMLDivElement>(null);
+  const [visible, setVisible] = useState(() => typeof IntersectionObserver === "undefined");
+  useEffect(() => {
+    if (visible || !host.current) return;
+    const observer = new IntersectionObserver(entries => {
+      if (entries.some(entry => entry.isIntersecting)) setVisible(true);
+    }, { rootMargin: "240px" });
+    observer.observe(host.current);
+    return () => observer.disconnect();
+  }, [visible]);
+  return visible ? children : <div ref={host} style={{ minHeight: 300 }} aria-hidden />;
+}
+
+export const Overview = memo(function Overview({ data, product = false }: { data: OverviewSnapshot; product?: boolean }) {
   if (!data.current) return <Empty description="Аналитические данные пока отсутствуют" />;
   const platforms = orderPlatforms(data.markets ?? []);
   return <Space orientation="vertical" className="marketplace-analytics-stack" size="middle">
     <KpiCards data={data} product={product} />
-    <OrdersChart data={data} platforms={platforms} />
-    <Comparison data={data} />
-    {(!product || (data.categories?.length ?? 0) > 1) && <Categories data={data} platforms={platforms} />}
-    <OverviewQuality data={data} product={product} />
+    <DeferredBlock><OrdersChart data={data} platforms={platforms} /></DeferredBlock>
+    <DeferredBlock><Comparison data={data} /></DeferredBlock>
+    {(!product || (data.categories?.length ?? 0) > 1) && <DeferredBlock><Categories data={data} platforms={platforms} /></DeferredBlock>}
+    <DeferredBlock><OverviewQuality data={data} product={product} /></DeferredBlock>
   </Space>;
-}
+});
 
 export function ProductOverview({ data }: { data: OverviewSnapshot }) {
   return <div className="marketplace-product"><Overview data={data} product /></div>;

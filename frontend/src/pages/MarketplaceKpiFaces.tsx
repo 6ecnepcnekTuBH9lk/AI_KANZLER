@@ -56,12 +56,12 @@ function helpNote(metric: Metric, info?: MetricStatus, product = false) {
   return notes.join(" ");
 }
 
-export function KpiFaces({ metric, info, children, product }: { metric: Metric; product?: boolean; info?: MetricStatus; children: ReactNode }) {
+export function KpiFaces({ metric, info, children, product, comparison }: { metric: Metric; comparison?: string; product?: boolean; info?: MetricStatus; children: ReactNode }) {
   const explanation = product && metric === "order_units"
     ? "Количество заказанных единиц. Динамика сравнивает спрос за два периода. Продажи и возвраты могут относиться к более ранним заказам."
     : explanations[metric];
   return <KpiFlip title={definitions[metric].title} explanation={explanation}
-    note={helpNote(metric, info, product)}>{children}</KpiFlip>;
+    note={[helpNote(metric, info, product), comparison].filter(Boolean).join(" ")}>{children}</KpiFlip>;
 }
 
 export function KpiFlip({ title, explanation, note, children }: {

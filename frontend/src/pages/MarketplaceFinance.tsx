@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Card, Empty, Segmented, Space, Table, Tag } from "antd";
 import { displayMessage } from "../app/displayText";
-import { Change, ComparisonChart, formatMup, KpiCards } from "./MarketplaceOverview";
+import { Change, ComparisonChart, DeferredBlock, formatMup, KpiCards } from "./MarketplaceOverview";
 import {
   definitions, financeMetrics, kinds, marketNames as markets, number, percent,
   type Metric, type Value, type Values,
@@ -236,12 +236,16 @@ function reasons(value: FinanceTotals) {
   return texts;
 }
 
-function FinancialQuality({ areas }: { areas: Area[] }) {
+function FinancialQuality({ areas, data }: { areas: Area[]; data: Snapshot }) {
   const notes = new Map<string, Set<string>>();
   const add = (text: string, scope: string) => {
     if (!notes.has(text)) notes.set(text, new Set());
     notes.get(text)!.add(scope);
   };
+  for (const key of financeMetrics) {
+    const reason = data.comparison_details?.[key]?.reason;
+    if (reason && !reason.startsWith("Показатель недоступен")) add(displayMessage(reason), definitions[key].title);
+  }
   for (const area of areas) {
     const a = reasons(area.current), b = reasons(area.previous);
     for (const text of new Set([...a, ...b])) {
@@ -275,9 +279,9 @@ export function Finance({ data }: { data: Snapshot }) {
   return <Space orientation="vertical" className="marketplace-analytics-stack marketplace-finance" size="middle">
     <KpiCards data={data} fields={financeMetrics} />
     <Card title="Финансовые результаты площадок">
-      <ComparisonChart main={main} options={chartMetrics} initial="net_sales" />
+      <DeferredBlock><ComparisonChart main={main} options={chartMetrics} initial="net_sales" /></DeferredBlock>
     </Card>
-    {areas.map(area => <Card key={area.market} title={area.title} className="marketplace-finance-area">
+    {areas.map(area => <DeferredBlock key={area.market}><Card title={area.title} className="marketplace-finance-area">
       <AreaCharts area={area} />
       <MetricsTable area={area} />
       <OzonTable area={area} />
@@ -301,8 +305,8 @@ export function Finance({ data }: { data: Snapshot }) {
           { title: "Товарные единицы", render: (_, row) => row.known_unit_lines === row.lines ? coverageShare(row.valued_units, row.units) : "-" },
           { title: "Сумма", render: (_, row) => row.currency && row.priced_lines === row.lines ? coverageShare(row.valued_amount, row.amount) : "-" },
         ]} />}
-    </Card>)}
-    <Card title="Строки детализации реализации">
+    </Card></DeferredBlock>)}
+    <DeferredBlock><Card title="Строки детализации реализации">
       <Table rowKey={row => `${row.market}-${row.kind}-${row.currency}`} dataSource={data.financial} pagination={false}
         scroll={{ x: 620 }} columns={[
           { title: "Операция", render: (_, row) => row.market ? `${markets[row.market]} - ${kinds[row.kind]}` : kinds[row.kind] }, { title: "Валюта", render: (_, row) => row.currency || "-" },
@@ -310,21 +314,21 @@ export function Finance({ data }: { data: Snapshot }) {
           { title: "Себестоимость найдена", dataIndex: "valued" },
           { title: "Сумма по отчету", render: (_, row) => row.currency ? asDisplay(row.amount) : "-" },
         ]} />
-    </Card>
-    <Card title="Компоненты отчетов и начисления">
+    </Card></DeferredBlock>
+    <DeferredBlock><Card title="Компоненты отчетов и начисления">
       <Table rowKey={row => `${row.market}-${row.label}-${row.currency}`} dataSource={data.components} pagination={false}
         scroll={{ x: 600 }} columns={[
           { title: "Площадка", render: (_, row) => markets[row.market] }, { title: "Вид", render: (_, row) => displayMessage(row.label) },
           { title: "Валюта", render: (_, row) => row.currency || "-" }, { title: "Строки", dataIndex: "operations" },
           { title: "Сумма по источнику", render: (_, row) => row.currency ? asDisplay(row.amount) : "-" },
         ]} />
-    </Card>
-    <Card title="Суммы заказов по валютам">
+    </Card></DeferredBlock>
+    <DeferredBlock><Card title="Суммы заказов по валютам">
       <Table rowKey="currency" scroll={{ x: 460 }} dataSource={data.currencies} pagination={false} columns={[
         { title: "Валюта", dataIndex: "currency" }, { title: "Строки", dataIndex: "operations" },
         { title: "Сумма", render: (_, row) => asDisplay(row.amount) },
       ]} />
-    </Card>
-    <FinancialQuality areas={areas} />
+    </Card></DeferredBlock>
+    <DeferredBlock><FinancialQuality areas={areas} data={data} /></DeferredBlock>
   </Space>;
 }

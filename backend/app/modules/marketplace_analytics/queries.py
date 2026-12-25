@@ -165,7 +165,7 @@ def metrics(db, filters, span, coverage, *, legacy_ozon_orders=False):
 
 
 def grouped(db, filters, current, kind):
-    wh, args = scoped_where(filters, current) if kind == "operational" else filters.where(current)
+    wh, args = scoped_where(filters, current)
     if kind == "financial":
         rows = []
         for market in FINANCIAL_AREAS:
@@ -285,6 +285,19 @@ def snapshot(db, filters, tab, *, required_sources=(), master=None, assortment_c
         )}
         window = Window(current.start, last)
         stocks, history = stock_series(db, filters, window, observed)
+        previous_reach = assortment_reach(db, filters, previous, observed)
+        reach = assortment_reach(db, filters, window, observed)
+        # A newer morning observation must not displace a comparable closing pair.
+        if last > current.end and any(
+            item["day"] == previous.end.isoformat() and key in reach
+            and reach[key]["day"] > current.end.isoformat()
+            for key, item in previous_reach.items()
+        ):
+            closing = assortment_reach(db, filters, current, observed)
+            for key, item in closing.items():
+                if (item["day"] == current.end.isoformat()
+                        and previous_reach.get(key, {}).get("day") == previous.end.isoformat()):
+                    reach[key] = item
         return {
             **result,
             "operational": grouped(db, filters, current, "operational"),
@@ -292,8 +305,8 @@ def snapshot(db, filters, tab, *, required_sources=(), master=None, assortment_c
             "stock_history": history,
             "observation_days": [day.isoformat() for day in window.days()],
             "selected_market": filters.market,
-            "reach": assortment_reach(db, filters, window, observed),
-            "previous_reach": assortment_reach(db, filters, previous, observed),
+            "reach": reach,
+            "previous_reach": previous_reach,
             "periods_comparable": current.end - current.start == previous.end - previous.start and previous.end < current.start,
             **engagement(db, filters, current, coverage),
             "previous_engagement": engagement(db, filters, previous, coverage),

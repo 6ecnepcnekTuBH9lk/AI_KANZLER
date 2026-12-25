@@ -1,5 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
+import { displayMessage } from "../app/displayText";
+import { clearAnalyticsSession } from "./analyticsSession";
 import MarketplaceAnalyticsPage from "./MarketplaceAnalyticsPage";
 import { Overview, ProductOverview } from "./MarketplaceOverview";
 
@@ -9,6 +11,7 @@ const publication = { published_at: "2026-12-17T00:50:00Z",
 
 afterEach(() => {
   cleanup();
+  clearAnalyticsSession();
   vi.unstubAllGlobals();
 });
 
@@ -463,4 +466,72 @@ it("оставляет аналитику воронки, буста, остат
   expect(requests).toHaveLength(1);
   expect(requests[0][0]).toContain("price_source=wb-prices&price_currency=RUB");
   expect(fetch.mock.calls.some(([url]) => url.includes("recommendations"))).toBe(false);
+});
+
+it("возвращает вкладку и страницу из кеша и запрашивает новую версию при фокусе", async () => {
+  let version = publication;
+  const fetch = vi.fn(async (url: string) => Response.json({
+    publication: version, current: { mup: version === publication ? "2.11" : "2.22" },
+    options: {}, items: [], total: 0, series: [], markets: [], tab: url,
+  }));
+  vi.stubGlobal("fetch", fetch);
+  const count = () => fetch.mock.calls.filter(([url]) => url.includes("/overview")).length;
+  const page = render(<MarketplaceAnalyticsPage />);
+  await screen.findByText("2,11");
+  fireEvent.click(screen.getByRole("tab", { name: "Ассортимент" }));
+  await waitFor(() => expect(screen.queryByLabelText("Загрузка аналитики")).toBeNull());
+  fireEvent.click(screen.getByRole("tab", { name: "Обзор" }));
+  expect(screen.getByText("2,11")).toBeInTheDocument();
+  page.unmount();
+  render(<MarketplaceAnalyticsPage />);
+  expect(screen.getByText("2,11")).toBeInTheDocument();
+  expect(count()).toBe(1);
+  version = { ...publication, published_at: "2026-12-18T05:00:00Z" };
+  fireEvent.focus(window);
+  await screen.findByText("2,22");
+  expect(count()).toBe(2);
+  expect(screen.queryByText("2,11")).toBeNull();
+});
+
+it("объединяет ввод и отменяет устаревший запрос", async () => {
+  let signal: AbortSignal | null | undefined;
+  const fetch = vi.fn(async (url: string, init?: RequestInit) => {
+    if (url.includes("q=12&")) {
+      signal = init?.signal;
+      return new Promise<Response>(() => {});
+    }
+    return Response.json({ publication, options: {}, current: { mup: url.includes("q=123") ? "2.34" : "1.23" } });
+  });
+  vi.stubGlobal("fetch", fetch);
+  render(<MarketplaceAnalyticsPage />);
+  await screen.findByText("1,23");
+  const input = screen.getByLabelText("Поиск по товарам");
+  for (const value of ["1", "12"]) fireEvent.change(input, { target: { value } });
+  expect(screen.queryByText("1,23")).toBeNull();
+  await waitFor(() => expect(signal).toBeDefined());
+  fireEvent.change(input, { target: { value: "123" } });
+  expect(signal?.aborted).toBe(true);
+  await screen.findByText("2,34");
+  expect(fetch.mock.calls.filter(([url]) => url.includes("q="))).toHaveLength(2);
+});
+
+it("скрывает пояснения времени в старых сообщениях без изменения часов", () => {
+  expect(displayMessage("Наблюдение по Москве")).toBe("Дата и время наблюдения");
+  for (const label of ["МСК", "(МСК)", "по Москве", "по московскому времени", "московское время"]) {
+    expect(displayMessage("Снимок 06:35 " + label + ".")).toBe("Снимок 06:35.");
+  }
+});
+
+it("показывает карточки раньше графиков и таблиц вне области просмотра", () => {
+  const observe = vi.fn();
+  vi.stubGlobal("IntersectionObserver", class {
+    observe = observe;
+    disconnect = vi.fn();
+  });
+  const { container } = render(<Overview data={{ current: { cost: "22" }, previous: { cost: "20" },
+    comparison_details: { cost: { absolute: "2", relative: "10", reason: "" } } }} />);
+  expect(container.querySelectorAll(".marketplace-kpi")).toHaveLength(8);
+  expect(screen.getByText("+10 %")).toBeInTheDocument();
+  expect(observe).toHaveBeenCalled();
+  expect(container.querySelector("table")).toBeNull();
 });
